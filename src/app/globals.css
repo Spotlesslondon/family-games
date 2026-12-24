@@ -188,3 +188,81 @@ html[data-frame-theme] .bg-ground {
   background-attachment: fixed;
   transition: background-color 0.6s ease;
 }
+
+/* Framed (24 Dec brief): night is the one dark screen. Paper-coloured text on ink,
+   including the page title, which is otherwise forced to ink. */
+html[data-frame-night] body,
+html[data-frame-night] .bg-ground {
+  color: #fff1cf;
+}
+html[data-frame-night] .bg-ground h1.text-ink {
+  color: #fff1cf;
+}
+
+/* The role card: hold to peek flips it (0.4 s); reduced motion fades instead. */
+.framed-card {
+  position: relative;
+  height: 380px;
+  transform-style: preserve-3d;
+  transition: transform 0.4s ease;
+}
+.framed-card[data-open="true"] {
+  transform: rotateY(180deg);
+}
+.framed-card-back,
+.framed-card-front {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.framed-card-front {
+  transform: rotateY(180deg);
+}
+.framed-flip-in {
+  animation: framed-flip-in 0.25s ease-out;
+}
+@keyframes framed-flip-in {
+  from {
+    transform: perspective(900px) rotateY(-90deg);
+  }
+  to {
+    transform: perspective(900px) rotateY(0deg);
+  }
+}
+/* The moon rises when night falls. */
+.framed-moon {
+  animation: framed-moon-rise 0.8s ease-out;
+}
+@keyframes framed-moon-rise {
+  from {
+    transform: translateY(18px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .framed-card {
+    transition: none;
+  }
+  .framed-card[data-open="true"] {
+    transform: none;
+  }
+  .framed-card[data-open="true"] .framed-card-back {
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .framed-card-front {
+    transform: none;
+    opacity: 0;
+  }
+  .framed-card[data-open="true"] .framed-card-front {
+    opacity: 1;
+    transition: opacity 0.2s;
+  }
+  .framed-flip-in,
+  .framed-moon {
+    animation: none;
+  }
+}

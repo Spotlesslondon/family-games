@@ -8,10 +8,11 @@
 
 import { useEffect, useState } from "react";
 import { message } from "@/lib/client/session";
-import { GUARDS_TO_SAVE, MAX_MESSAGES_PER_NIGHT, QUICK_LINES, type Whisper, type MurderMine, type MurderPublic, type MurderSettings, type NightPick, type VoteDay } from "@/games/murder/shape";
+import { GUARDS_TO_SAVE, QUICK_LINES, type Whisper, type MurderMine, type MurderPublic, type MurderSettings, type VoteDay } from "@/games/murder/shape";
 import { THEMES, art, cap, themeOf, type ThemeKey, type ThemeWords } from "@/games/murder/themes";
 import { Avatar, type Person } from "./mr-white-play";
 import { Emblem, useThemeBackdrop } from "./frame-art";
+import { NightScreen, RoleCard } from "./framed-night";
 
 type Act = (type: string, payload?: Record<string, unknown>) => Promise<{ ok?: boolean; reason?: string } | null>;
 
@@ -21,8 +22,6 @@ const smallBase = "h-11 rounded-2xl border-2 border-ink px-4 font-bold disabled:
 const small = `${smallBase} bg-surface`;
 
 export type MurderOptions = MurderSettings;
-
-const actionName = (w: ThemeWords, a: string) => (a === "kill" ? w.kill : a === "silence" ? w.silence : a === "blackmail" ? w.blackmail : "Do nothing");
 
 function useAct(act: Act) {
   const [error, setError] = useState<string | null>(null);
@@ -109,71 +108,6 @@ function ReadyBar({ s, me, label, go, busy, waitingNote }: { s: MurderPublic; me
 
 const lineText = (w: Whisper, name: (id: string) => string) => QUICK_LINES[w.line]?.text.replace("{about}", w.about ? name(w.about) : "someone") ?? "";
 
-/** Night messages: pick a player, pick a ready-made line, send. Everyone can, all night, so every phone stays busy. */
-function Messages({ s, mine, me, people, name, go, busy }: { s: MurderPublic; mine: MurderMine | null; me: string; people: Map<string, Person>; name: (id: string) => string; go: (type: string, payload?: Record<string, unknown>) => Promise<unknown>; busy: boolean }) {
-  const [to, setTo] = useState<string | null>(null);
-  const [line, setLine] = useState<number | null>(null);
-  const [about, setAbout] = useState<string | null>(null);
-  const sentTonight = (mine?.sent ?? []).filter((w) => w.day === s.day).length;
-  const inbox = [...(mine?.inbox ?? [])].reverse();
-  const needsAbout = line !== null && QUICK_LINES[line].about;
-  const ready = to && line !== null && (!needsAbout || about);
-  const others = s.alive.filter((x) => x !== me);
-  async function send() {
-    if (!ready) return;
-    await go("whisper", { day: s.day, to, line, about: needsAbout ? about : null });
-    setLine(null);
-    setAbout(null);
-  }
-  return (
-    <div className="card flex flex-col gap-3 px-4 py-4">
-      <span className="text-xs font-bold tracking-widest text-muted">SEND A MESSAGE · {sentTonight} OF {MAX_MESSAGES_PER_NIGHT} TONIGHT</span>
-      <span className="font-bold">To</span>
-      <Grid ids={others} people={people} me={me} pick={to} onPick={setTo} />
-      {to && (
-        <div className="flex flex-wrap gap-2">
-          {QUICK_LINES.map((l, i) => (
-            <button
-              key={i}
-              type="button"
-              aria-pressed={line === i}
-              onClick={() => {
-                setLine(i);
-                setAbout(null);
-              }}
-              className={`min-h-11 rounded-2xl border-2 border-ink px-3 text-left text-sm font-bold ${line === i ? "bg-go shadow-[3px_3px_0_#111]" : "bg-surface"}`}
-            >
-              {l.text.replace("{about}", "...")}
-            </button>
-          ))}
-        </div>
-      )}
-      {needsAbout && (
-        <>
-          <span className="font-bold">Who is it about?</span>
-          <Grid ids={s.alive} people={people} me={me} pick={about} onPick={setAbout} />
-        </>
-      )}
-      {to && line !== null && (
-        <button type="button" disabled={busy || !ready} onClick={send} className={secondary}>
-          {ready ? `Send to ${name(to)}: "${lineText({ day: s.day, from: me, to, line, about: needsAbout ? about : null }, name)}"` : "Choose who it is about"}
-        </button>
-      )}
-      {inbox.length > 0 && (
-        <div className="flex flex-col gap-1 border-t-2 border-ink/10 pt-2">
-          <span className="text-xs font-bold tracking-widest text-muted">MESSAGES TO YOU</span>
-          {inbox.map((w, i) => (
-            <p key={i}>
-              <strong>{name(w.from)}</strong>
-              {w.day !== s.day ? ` (night ${w.day})` : ""}: {lineText(w, name)}
-            </p>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** Last night's messages, readable by day. */
 function MessageLog({ mine, name }: { mine: MurderMine | null; name: (id: string) => string }) {
   const [open, setOpen] = useState(false);
@@ -201,47 +135,6 @@ function MessageLog({ mine, name }: { mine: MurderMine | null; name: (id: string
         </>
       )}
     </div>
-  );
-}
-
-/** The phone's secret, hidden until tapped so it cannot be read over a shoulder. */
-function Secret({ mine, s, name }: { mine: MurderMine | null; s: MurderPublic; name: (id: string) => string }) {
-  const [open, setOpen] = useState(false);
-  if (!mine) return null;
-  const murderer = mine.role === "murderer";
-  const w = themeOf(s.settings.theme);
-  return (
-    <button
-      type="button"
-      onClick={() => setOpen((o) => !o)}
-      style={{ background: open && murderer ? w.badColour : w.accent }}
-      className={`flex w-full flex-col gap-1 rounded-3xl border-[4px] border-ink px-5 py-3 text-left shadow-[5px_5px_0_#111] ${open && murderer ? "text-white" : ""}`}
-    >
-      <span className={`text-xs font-bold tracking-widest ${open && murderer ? "text-white/80" : "text-[#6b4a2f]"}`}>YOUR SECRET · TAP TO {open ? "HIDE" : "SHOW"}</span>
-      {open &&
-        (murderer ? (
-          <>
-            <span className="font-display text-2xl font-bold">You are {art(w.bad)}.</span>
-            {(mine.partners ?? []).length > 0 && <span>Your partner: {(mine.partners ?? []).map(name).join(", ")}</span>}
-            <span>
-              Frame {(mine.targets ?? []).length === 1 ? `this ${w.good}` : `these ${w.goods}`}: <strong>{(mine.targets ?? []).map(name).join(", ")}</strong>
-            </span>
-            <span className="text-sm">Get {w.house} to vote {(mine.targets ?? []).length === 1 ? "them" : "every one of them"} out and you win.</span>
-          </>
-        ) : (
-          <>
-            <span className="font-display text-2xl font-bold">You are {art(w.good)}.</span>
-            <span>
-              {s.settings.murderers === 1 ? `One ${w.bad} is` : `${s.settings.murderers} ${w.bads} are`} hiding at this table, trying to frame {s.settings.targets === 1 ? `one ${w.good}` : `${s.settings.targets} ${w.goods}`}. Catch them first.
-            </span>
-            {mine.mustVote && s.alive.includes(mine.mustVote) && (
-              <span className="mt-1 rounded-2xl px-3 py-2 font-bold text-white" style={{ background: w.badColour }}>
-                {w.forced} Today you must vote for {name(mine.mustVote)}. Nobody else knows it is you.
-              </span>
-            )}
-          </>
-        ))}
-    </button>
   );
 }
 
@@ -320,21 +213,17 @@ export function MurderPlay({
 }) {
   const { go, busy, errorLine } = useAct(act);
   const [pick, setPick] = useState<string | null>(null);
-  const [action, setAction] = useState<NightPick["action"]>("kill");
-  const [voteFor, setVoteFor] = useState<string | null>(null);
   const isHost = me === hostId;
   const w = themeOf(s.settings.theme);
   useThemeBackdrop(w.key, phase === "night");
   const alive = s.alive.includes(me);
   const name = (id: string) => (id === me ? "You" : people.get(id)?.name ?? "Someone");
   const hostName = people.get(hostId)?.name ?? "the host";
-  const murderer = mine?.role === "murderer";
   const stage = `${phase}:${s.day}:${s.election?.round ?? 0}:${s.votes.length}`;
   const [lastStage, setLastStage] = useState(stage);
   if (stage !== lastStage) {
     setLastStage(stage);
     setPick(null);
-    setVoteFor(null);
   }
 
   const header = <span className="text-sm font-bold tracking-widest text-muted">{s.day === 0 ? w.title.toUpperCase() : `DAY ${s.day}`}</span>;
@@ -353,143 +242,31 @@ export function MurderPlay({
     ) : null;
 
   if (phase === "roles") {
+    const gotIt = (s.ready ?? []).includes(me);
     return (
       <section className="flex flex-1 flex-col gap-4">
         {header}
-        <Emblem theme={w.key} size={72} />
-        <h2 className="font-display text-4xl font-bold leading-tight">{w.title}</h2>
-        <p className="text-lg font-bold">{w.tagline}</p>
-        <Secret mine={mine} s={s} name={name} />
-        <ul className="flex list-disc flex-col gap-2 pl-5 text-lg">
-          <li>The {w.bads} know each other, and who they must frame.</li>
-          <li>At night every phone makes a choice. The {w.bads} can use: {[s.settings.cards.kill && w.kill, s.settings.cards.silence && w.silence, s.settings.cards.blackmail && w.blackmail].filter(Boolean).join(", ") || "nothing"}.</li>
-          <li>By day, talk, then vote someone out. Every vote is shown.</li>
-          {(s.settings.cards.pardon || s.settings.cards.showdown) && <li>On day 2 {w.house} elects one player to hold {guestCardName(s.settings)}.</li>}
-          <li>{cap(w.bads)} win if every target is voted out. {cap(w.goods)} win if every {w.bad} is.</li>
-        </ul>
+        <h2 className="font-display text-4xl leading-tight">Your secret role</h2>
+        <p className="text-lg">Hold the card to peek. Let go and it hides again.</p>
+        <RoleCard mine={mine} s={s} people={people} me={me} variant="big" />
         {errorLine}
-        {isHost ? (
-          <button type="button" disabled={busy} onClick={() => go("next", { day: 0 })} className={`${primary} mt-auto`}>
-            {w.nightTitle}
+        <div className="mt-auto flex flex-col gap-2">
+          <button type="button" disabled={busy || gotIt} onClick={() => go("got_it")} className={primary}>
+            {gotIt ? "Got it. Waiting for the others." : "Got it"}
           </button>
-        ) : (
-          <p className="mt-auto text-center text-muted">Waiting for {hostName}</p>
-        )}
+          <p className="text-center text-muted">Your card stays in the corner. Hold it any time.</p>
+          {isHost && (
+            <button type="button" disabled={busy} onClick={() => go("next", { day: 0 })} className={`${small} self-center`}>
+              Host: a phone has gone quiet, start the night
+            </button>
+          )}
+        </div>
       </section>
     );
   }
 
   if (phase === "night") {
-    const myPick = mine?.pick ?? null;
-    const partnerPicks = Object.entries(mine?.partnerPicks ?? {}).filter(([id]) => s.alive.includes(id));
-    const describe = (p: NightPick | null) =>
-      !p ? "not chosen yet" : p.action === "nothing" ? "do nothing" : p.action === "blackmail" ? `${w.blackmail}: ${name(p.player ?? "")} must vote ${name(p.voteFor ?? "")}` : `${actionName(w, p.action)}: ${name(p.player ?? "")}`;
-    const actions = (["kill", "silence", "blackmail"] as const).filter((a) => s.settings.cards[a]);
-    const targets = mine?.targets ?? [];
-    const canSend =
-      action === "nothing" || (pick && (action !== "blackmail" || (voteFor && voteFor !== pick)));
-    return (
-      <section className="flex flex-1 flex-col gap-4">
-        {header}
-        <div className="flex items-center gap-3">
-          <Emblem theme={w.key} size={44} />
-          <h2 className="font-display text-3xl font-bold leading-tight">{w.nightTitle}</h2>
-        </div>
-        <p className="text-lg">Everyone makes a choice and can send messages. Keep your screen to yourself. Morning comes when more than half of you are ready.</p>
-        {!alive ? (
-          <p className="card px-4 py-4 text-lg">You are out of the game. Stay at the table and watch {w.house}.</p>
-        ) : murderer ? (
-          <div className="card flex flex-col gap-3 px-4 py-4">
-            <span className="text-xs font-bold tracking-widest text-muted">THE {w.bads.toUpperCase()} CHOOSE ONE THING</span>
-            <div className="flex flex-wrap gap-2">
-              {[...actions, "nothing" as const].map((a) => (
-                <button
-                  key={a}
-                  type="button"
-                  aria-pressed={action === a}
-                  disabled={a === "kill" && s.killsLeft <= 0}
-                  onClick={() => setAction(a)}
-                  className={`${smallBase} ${action === a ? "bg-go shadow-[3px_3px_0_#111]" : "bg-surface"}`}
-                >
-                  {actionName(w, a)}
-                  {a === "kill" ? ` (${s.killsLeft} left)` : ""}
-                </button>
-              ))}
-            </div>
-            {action !== "nothing" && (
-              <>
-                <span className="font-bold">{action === "kill" ? `${w.kill}: who, tonight?` : action === "silence" ? `${w.silence}: who cannot speak tomorrow? You can choose yourself.` : `${w.blackmail}: whose vote do you control?`}</span>
-                <Grid
-                  ids={s.alive}
-                  people={people}
-                  me={me}
-                  pick={pick}
-                  onPick={setPick}
-                  disabled={(id) => (action !== "silence" && (id === me || (mine?.partners ?? []).includes(id))) || (action === "kill" && targets.includes(id))}
-                />
-              </>
-            )}
-            {action === "blackmail" && pick && (
-              <>
-                <span className="font-bold">{name(pick)} must vote for:</span>
-                <Grid ids={s.alive.filter((x) => x !== pick)} people={people} me={me} pick={voteFor} onPick={setVoteFor} />
-              </>
-            )}
-            <button
-              type="button"
-              disabled={busy || !canSend}
-              onClick={() => go("night_pick", { day: s.day, action, player: action === "nothing" ? null : pick, voteFor: action === "blackmail" ? voteFor : null })}
-              className={secondary}
-            >
-              {myPick ? "Change my choice" : "Choose"}
-            </button>
-            <p>Your choice: {describe(myPick)}</p>
-            {partnerPicks.map(([id, p]) => (
-              <p key={id}>
-                {name(id)}: {describe(p)}
-              </p>
-            ))}
-            {partnerPicks.length > 0 && <p className="text-sm text-muted">You must all choose the same thing before morning comes.</p>}
-          </div>
-        ) : (
-          <div className="card flex flex-col gap-3 px-4 py-4">
-            <span className="text-xs font-bold tracking-widest text-muted">{(s.settings.cards.guard ? w.guard : "Who do you suspect?").toUpperCase()}</span>
-            {s.settings.cards.guard && (
-              <p>
-                {w.guardQuestion} If {GUARDS_TO_SAVE} of you choose the same player, the {w.bads} cannot get to them tonight.
-              </p>
-            )}
-            <Grid ids={s.alive.filter((x) => x !== me)} people={people} me={me} pick={pick ?? myPick?.player ?? null} onPick={setPick} />
-            <button
-              type="button"
-              disabled={busy || !pick}
-              onClick={() => go("night_pick", { day: s.day, action: s.settings.cards.guard ? "guard" : "suspect", player: pick })}
-              className={secondary}
-            >
-              {myPick ? "Change my choice" : "Choose"}
-            </button>
-            {myPick && (
-              <p>
-                {s.settings.cards.guard ? `You are guarding ${name(myPick.player ?? "")}.` : `You suspect ${name(myPick.player ?? "")}.`} Only you can see this.
-              </p>
-            )}
-          </div>
-        )}
-        {alive && <Messages s={s} mine={mine} me={me} people={people} name={name} go={go} busy={busy} />}
-        {alive && <ReadyBar s={s} me={me} label="Ready for morning" go={go} busy={busy} waitingNote="Waiting for the last choices." />}
-        {isHost && (
-          <p className="text-center text-muted">
-            {s.nightReady} of {s.alive.length} ready
-          </p>
-        )}
-        {errorLine}
-        {isHost && (
-          <button type="button" disabled={busy} onClick={() => go("end_night", { day: s.day })} className={`${small} mt-auto`}>
-            A phone has gone quiet: end the night
-          </button>
-        )}
-      </section>
-    );
+    return <NightScreen s={s} mine={mine} me={me} hostId={hostId} people={people} go={go} busy={busy} />;
   }
 
   if (phase === "day" || phase === "election") {
@@ -518,7 +295,9 @@ export function MurderPlay({
             {!m.killed && !m.guarded && !m.silenced && !m.blackmail && <p className="font-bold">{w.quietNight}</p>}
           </div>
         )}
-        <Secret mine={mine} s={s} name={name} />
+        <div className="flex justify-end">
+          <RoleCard mine={mine} s={s} people={people} me={me} variant="corner" />
+        </div>
         <MessageLog mine={mine} name={name} />
         {passing}
         {phase === "election" && e ? (

@@ -155,18 +155,24 @@ function validPick(s: MurderPublic, priv: PrivateMap, actor: string, payload: Re
   const player = typeof payload.player === "string" ? payload.player : null;
   const voteFor = typeof payload.voteFor === "string" ? payload.voteFor : null;
   const alive = (id: string | null) => !!id && s.alive.includes(id);
+  // Guests: Suspect, Watch and Trust change nothing (they keep every phone busy and the
+  // button rows the same shape); Guard counts when the card is on.
   if (!isMurderer(priv, actor)) {
-    if (!alive(player) || player === actor) return "bad_choice";
-    if (action === "guard" && s.settings.cards.guard) return { action: "guard", player };
-    if (action === "suspect" && !s.settings.cards.guard) return { action: "suspect", player };
+    if (!alive(player)) return "bad_choice";
+    if (player === actor) return "cannot_pick_self";
+    if (action === "guard") return s.settings.cards.guard ? { action: "guard", player } : "card_off";
+    if (action === "suspect" || action === "watch" || action === "trust" || action === "doubt") return { action, player };
     return "bad_choice";
   }
   const me = mineOf(priv, actor);
-  if (action === "nothing") return { action: "nothing", player: null };
+  // A murderer's padding buttons ("Watch") and "Lie low" both mean doing nothing tonight.
+  if (action === "nothing" || action === "watch" || action === "suspect" || action === "trust" || action === "doubt") return { action: "nothing", player: null };
   if (action === "kill") {
     if (!s.settings.cards.kill) return "card_off";
     if (s.killsLeft <= 0) return "no_kills_left";
-    if (!alive(player) || isMurderer(priv, player!)) return "bad_choice";
+    if (!alive(player)) return "bad_choice";
+    if (player === actor) return "cannot_pick_self";
+    if (isMurderer(priv, player!)) return "cannot_kill_partner";
     if ((me.targets ?? []).includes(player!)) return "cannot_kill_target";
     return { action, player };
   }
@@ -177,7 +183,8 @@ function validPick(s: MurderPublic, priv: PrivateMap, actor: string, payload: Re
   }
   if (action === "blackmail") {
     if (!s.settings.cards.blackmail) return "card_off";
-    if (!alive(player) || isMurderer(priv, player!)) return "bad_choice";
+    if (!alive(player)) return "bad_choice";
+    if (player === actor || isMurderer(priv, player!)) return "cannot_pick_self";
     if (!alive(voteFor) || voteFor === player) return "bad_choice";
     return { action, player, voteFor };
   }
@@ -381,6 +388,16 @@ export const murder: GameModule = {
             [to]: row({ ...them, inbox: [...(them.inbox ?? []), w] }),
           },
         });
+      }
+
+      case "got_it": {
+        // "Got it" on the role card: the first night starts when everyone has pressed it.
+        if (phase !== "roles") return noop();
+        if (!s.alive.includes(actor)) return reject("not_playing");
+        const was = s.ready ?? [];
+        const ready = was.includes(actor) ? was : [...was, actor];
+        if (s.alive.every((id) => ready.includes(id))) return startNight({ ...s, ready }, priv, 1, ctx.now);
+        return accept({ state: pub({ ...s, ready }) });
       }
 
       case "ready": {

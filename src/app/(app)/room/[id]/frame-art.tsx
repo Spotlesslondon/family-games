@@ -82,10 +82,14 @@ export function useThemeBackdrop(theme: ThemeKey, night: boolean) {
     const look = LOOKS[theme] ?? LOOKS.manor;
     const root = document.documentElement;
     root.dataset.frameTheme = theme;
-    root.style.setProperty("--frame-ground", night ? look.night : look.day);
-    root.style.setProperty("--frame-pattern", look.tile(look.ink));
+    // Night is the one dark screen (Framed brief, 24 Dec): ink ground, the pattern in paper colour.
+    root.style.setProperty("--frame-ground", night ? "#111111" : look.day);
+    root.style.setProperty("--frame-pattern", look.tile(night ? "#FFF1CF" : look.ink));
+    if (night) root.dataset.frameNight = "true";
+    else delete root.dataset.frameNight;
     return () => {
       delete root.dataset.frameTheme;
+      delete root.dataset.frameNight;
       root.style.removeProperty("--frame-ground");
       root.style.removeProperty("--frame-pattern");
     };

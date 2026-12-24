@@ -184,7 +184,7 @@ describe("Ashworth Hall nights", () => {
 
   it("silences and blackmails in the open; a blackmailed guest must vote as told", () => {
     const t = new Table(make(6));
-    t.start(6, { murderers: 1, targets: 1, cards: { pardon: false, showdown: false } });
+    t.start(6, { murderers: 1, targets: 1, cards: { blackmail: true, pardon: false, showdown: false } });
     const [m] = t.murderers;
     t.night({ action: "silence", player: t.plain[0] });
     expect(t.s.morning).toEqual({ killed: null, silenced: t.plain[0], blackmail: false, guarded: null });
@@ -215,9 +215,10 @@ describe("Ashworth Hall guarding", () => {
     const [m] = t.murderers;
     const [victim, g1, g2, g3] = t.plain;
     const guests = t.s.alive.filter((id) => id !== m);
-    // Guests cannot pick the murderers' action, guard themselves, or use the old decoy while guarding is on.
-    expect(t.act(g1, "night_pick", { day: 1, action: "guard", player: g1 }).ok).toBe(false);
-    expect(t.act(g1, "night_pick", { day: 1, action: "suspect", player: m }).ok).toBe(false);
+    // Guests cannot pick the murderers' action or guard themselves; Suspect, Watch and Trust are always there and change nothing.
+    expect(t.act(g1, "night_pick", { day: 1, action: "guard", player: g1 })).toMatchObject({ ok: false, reason: "cannot_pick_self" });
+    expect(t.act(g1, "night_pick", { day: 1, action: "kill", player: m }).ok).toBe(false);
+    expect(t.act(g1, "night_pick", { day: 1, action: "suspect", player: m }).ok).toBe(true);
     for (const id of guests) t.act(id, "night_pick", { day: 1, action: "guard", player: id === g1 || id === g2 ? victim : id === victim ? g3 : m });
     t.act(m, "night_pick", { day: 1, action: "kill", player: victim });
     t.dawn();
@@ -306,23 +307,23 @@ describe("Ashworth Hall night messages", () => {
     const [m] = t.murderers;
     const [a, b, c] = t.plain;
     // A line that names a second player.
-    expect(t.act(a, "whisper", { day: 1, to: b, line: 0, about: c }).ok).toBe(true);
-    expect(t.me(b).inbox).toEqual([{ day: 1, from: a, to: b, line: 0, about: c }]);
-    expect(t.me(a).sent).toEqual([{ day: 1, from: a, to: b, line: 0, about: c }]);
+    expect(t.act(a, "whisper", { day: 1, to: b, line: 2, about: c }).ok).toBe(true);
+    expect(t.me(b).inbox).toEqual([{ day: 1, from: a, to: b, line: 2, about: c }]);
+    expect(t.me(a).sent).toEqual([{ day: 1, from: a, to: b, line: 2, about: c }]);
     expect(t.me(c).inbox ?? []).toEqual([]);
     expect(t.me(m).inbox ?? []).toEqual([]);
     // A plain line, from the murderer.
-    expect(t.act(m, "whisper", { day: 1, to: a, line: 4 }).ok).toBe(true);
-    expect(t.me(a).inbox).toEqual([{ day: 1, from: m, to: a, line: 4, about: null }]);
+    expect(t.act(m, "whisper", { day: 1, to: a, line: 0 }).ok).toBe(true);
+    expect(t.me(a).inbox).toEqual([{ day: 1, from: m, to: a, line: 0, about: null }]);
     const text = JSON.stringify(t.room.state);
     expect(text).not.toContain("inbox");
     expect(text).not.toContain("whisper");
     // Rules: no free text, no unknown lines, no missing or extra names, not to yourself.
-    expect(t.act(a, "whisper", { day: 1, to: b, line: 0 }).ok).toBe(false);
-    expect(t.act(a, "whisper", { day: 1, to: b, line: 4, about: c }).ok).toBe(false);
+    expect(t.act(a, "whisper", { day: 1, to: b, line: 2 }).ok).toBe(false);
+    expect(t.act(a, "whisper", { day: 1, to: b, line: 0, about: c }).ok).toBe(false);
     expect(t.act(a, "whisper", { day: 1, to: b, line: 99 }).ok).toBe(false);
     expect(t.act(a, "whisper", { day: 1, to: b, line: "you are the murderer" }).ok).toBe(false);
-    expect(t.act(a, "whisper", { day: 1, to: a, line: 4 }).ok).toBe(false);
+    expect(t.act(a, "whisper", { day: 1, to: a, line: 0 }).ok).toBe(false);
     // Up to ten a night.
     for (let i = 0; i < 9; i++) expect(t.act(a, "whisper", { day: 1, to: c, line: 5 }).ok).toBe(true);
     expect(t.act(a, "whisper", { day: 1, to: c, line: 5 }).ok).toBe(false);
@@ -331,7 +332,7 @@ describe("Ashworth Hall night messages", () => {
     expect(t.room.phase).toBe("day");
     expect(t.me(b).inbox!.length).toBe(1);
     // b has sent nothing, so only the night rule can stop this.
-    expect(t.act(b, "whisper", { day: 1, to: a, line: 4 })).toMatchObject({ ok: false, reason: "night_only" });
+    expect(t.act(b, "whisper", { day: 1, to: a, line: 0 })).toMatchObject({ ok: false, reason: "night_only" });
     // A new night resets the count.
     t.act("mum", "next", { day: 1 });
     const [p0, p1] = t.s.alive;
@@ -341,6 +342,37 @@ describe("Ashworth Hall night messages", () => {
     t.act("mum", "next", { day: 1 });
     expect(t.act(a, "whisper", { day: 2, to: c, line: 5 }).ok).toBe(true);
     expect(t.me(b).inbox!.length).toBe(1);
+  });
+});
+
+describe("Framed stage 1: Got it and night refusals", () => {
+  it("starts the first night when everyone has pressed Got it, and refuses picks under the thumb with a reason", () => {
+    const t = new Table(make(8));
+    const r = t.act("mum", "start_game", { gameId: MURDER, options: { murderers: 2, targets: 2 } });
+    expect(r.ok).toBe(true);
+    expect(t.room.phase).toBe("roles");
+    const all = t.s.alive;
+    for (const id of all.slice(0, -1)) t.act(id, "got_it");
+    expect(t.room.phase).toBe("roles");
+    t.act(all[all.length - 1], "got_it");
+    expect(t.room.phase).toBe("night");
+    const [a, b] = t.murderers;
+    const target = t.targets[0];
+    expect(t.act(a, "night_pick", { day: 1, action: "kill", player: target })).toMatchObject({ ok: false, reason: "cannot_kill_target" });
+    expect(t.act(a, "night_pick", { day: 1, action: "kill", player: b })).toMatchObject({ ok: false, reason: "cannot_kill_partner" });
+    expect(t.act(a, "night_pick", { day: 1, action: "kill", player: a })).toMatchObject({ ok: false, reason: "cannot_pick_self" });
+    // A murderer's padding button means doing nothing, the same as Lie low, so two such picks agree.
+    t.act(a, "night_pick", { day: 1, action: "watch", player: null });
+    t.act(b, "night_pick", { day: 1, action: "nothing", player: null });
+    expect(t.me(a).pick).toEqual({ action: "nothing", player: null });
+    t.dawn();
+    expect(t.room.phase).toBe("day");
+    expect(t.s.morning).toMatchObject({ killed: null, silenced: null });
+  });
+
+  it("uses the brief's presets: 5 to 6 players get Kill, Silence and Guarding; 7 and up get two baddies and the Pardon", () => {
+    expect(defaultSettings(6)).toMatchObject({ murderers: 1, targets: 1, cards: { kill: true, silence: true, blackmail: false, pardon: false, guard: true } });
+    expect(defaultSettings(8)).toMatchObject({ murderers: 2, targets: 2, cards: { kill: true, silence: true, blackmail: true, pardon: true, guard: false } });
   });
 });
 

@@ -16,17 +16,18 @@ export const GUARDS_TO_SAVE = 2;
 /** Night messages (Joshua, 22 Nov 14:05): named, ready-made lines only, so every
  * phone is busy at night and nobody can type free text to anyone else. A line
  * with {about} names a second player. */
+// The ten lines are the CEO seat's (claude/framed-ux-brief-v1.md, 24 Dec).
 export const QUICK_LINES: { text: string; about: boolean }[] = [
-  { text: "I suspect {about}", about: true },
-  { text: "Watch {about} tomorrow", about: true },
-  { text: "Vote {about} with me", about: true },
-  { text: "{about} is innocent, I am sure", about: true },
-  { text: "Trust me tomorrow", about: false },
-  { text: "I am innocent", about: false },
-  { text: "Who do you suspect?", about: false },
-  { text: "I have my eye on you", about: false },
-  { text: "Back me up tomorrow", about: false },
-  { text: "Keep this between us", about: false },
+  { text: "I trust you.", about: false },
+  { text: "I don't trust you.", about: false },
+  { text: "I think it's {about}.", about: true },
+  { text: "Watch {about} tomorrow.", about: true },
+  { text: "Don't believe {about}.", about: true },
+  { text: "Vote with me tomorrow.", about: false },
+  { text: "Back me up tomorrow.", about: false },
+  { text: "I'm a Guest. Honest.", about: false },
+  { text: "Who do you think it is?", about: false },
+  { text: "Shh. Act normal.", about: false },
 ];
 export const MAX_MESSAGES_PER_NIGHT = 10;
 
@@ -56,7 +57,7 @@ export interface MurderSettings {
 
 /** A night choice. Guests make one too (who they guard), so every phone is busy at night and every guest has a reason to choose. */
 export interface NightPick {
-  action: "kill" | "silence" | "blackmail" | "nothing" | "suspect" | "guard";
+  action: "kill" | "silence" | "blackmail" | "nothing" | "suspect" | "guard" | "watch" | "trust" | "doubt";
   player: string | null;
   /** Blackmail only: who the blackmailed guest must vote for tomorrow. */
   voteFor?: string | null;
@@ -149,13 +150,12 @@ export function checkSettings(n: number, s: MurderSettings): { ok: boolean; reas
   return { ok: true };
 }
 
+/** Quick start presets by players in the room (CEO seat, claude/framed-ux-brief-v1.md). 5 to 6:
+ * 1 baddie, frames 1, Kill and Silence, Guarding on. 7 and up: 2 baddies, frame 2, Kill,
+ * Silence and Blackmail, the Pardon. To be tuned from logged results. */
 export function defaultSettings(n: number): MurderSettings {
-  const m = n >= 8 ? 2 : 1;
-  return {
-    theme: "manor",
-    murderers: m,
-    targets: m,
-    killsEach: 1,
-    cards: { kill: true, silence: true, blackmail: true, pardon: true, showdown: false, guard: false },
-  };
+  if (n <= 6) {
+    return { theme: "manor", murderers: 1, targets: 1, killsEach: 1, cards: { kill: true, silence: true, blackmail: false, pardon: false, showdown: false, guard: true } };
+  }
+  return { theme: "manor", murderers: 2, targets: 2, killsEach: 1, cards: { kill: true, silence: true, blackmail: true, pardon: true, showdown: false, guard: false } };
 }
