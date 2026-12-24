@@ -76,7 +76,7 @@ export function MorningNews({ s, me, w, people, now }: { s: MurderPublic; me: st
             <Avatar p={people.get(m.killed)} size="h-24 w-24 text-4xl" />
           </span>
           {t > 1400 && (
-            <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+            <span className="absolute left-1/2 top-[70%] -translate-x-1/2 -translate-y-1/2">
               <Stamp text="OUT" colour={RED} />
             </span>
           )}
@@ -90,7 +90,9 @@ export function MorningNews({ s, me, w, people, now }: { s: MurderPublic; me: st
   if (m.blackmail) lines.push(<p key="b" className="text-center font-display text-2xl leading-tight">{w.blackmailed}</p>);
   if (!lines.length) lines.push(<p key="q" className="text-center font-display text-3xl leading-tight">{w.quietNight}</p>);
   return (
-    <section className="framed-sunrise flex flex-1 flex-col items-center gap-5 pt-4">
+    // The sweep from ink back to paper is driven by the server time, so a phone that redraws
+    // part-way through does not replay it.
+    <section className="flex flex-1 flex-col items-center gap-5 rounded-[6px] pt-4 transition-colors duration-700" style={{ background: t < 150 ? "#111111" : "transparent" }}>
       <span className="framed-sun" aria-hidden>
         <svg width="72" height="72" viewBox="0 0 72 72">
           {Array.from({ length: 8 }, (_, i) => (
@@ -161,6 +163,33 @@ export function VoteReveal({
           {name(v.showdown.caller)} against {name(v.showdown.opponent)}. The house picks one to go.
         </p>
       )}
+      {unmasked && v.out && (
+        <div className="card framed-slide-in flex flex-col items-center gap-3 px-5 py-5 text-center">
+          <div className="relative">
+            <Avatar p={people.get(v.out)} size="h-24 w-24 text-4xl" />
+            <span className="absolute left-1/2 top-[70%] -translate-x-1/2 -translate-y-1/2">
+              {v.pardoned ? <Stamp text="PARDONED" colour={GREEN} size="text-3xl" /> : v.role === "murderer" ? <Stamp text="GUILTY" colour={RED} /> : <Stamp text="INNOCENT" colour={GREEN} size="text-3xl" />}
+            </span>
+          </div>
+          {v.pardoned ? (
+            <p className="font-display text-2xl leading-tight">
+              {w.pardon} used. {name(v.out)} {v.out === me ? "stay" : "stays"}, and {v.out === me ? "your" : "their"} secret stays too.
+            </p>
+          ) : (
+            <>
+              <p className="font-display text-2xl leading-tight">{w.votedOut(name(v.out), v.out === me)}</p>
+              <p className="text-xl font-bold">
+                {name(v.out)} {v.out === me ? "were" : "was"} {v.role === "murderer" ? (s.settings.murderers > 1 ? `${art(cap(w.bad))}!` : `the ${cap(w.bad)}!`) : `${art(cap(w.good))}.`}
+              </p>
+              {myTargets.includes(v.out) && v.role !== "murderer" && (
+                <p className="text-sm font-bold">
+                  {name(v.out)} was one of yours to frame. {toGo > 0 ? `${toGo} to go.` : "That's all of them."}
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      )}
       <div className="card flex flex-col gap-2 px-4 py-4">
         {v.entries.slice(0, shown).map((e) => (
           <p key={e.voter} className="framed-slide-in flex items-center gap-2 text-lg">
@@ -188,33 +217,6 @@ export function VoteReveal({
       </div>
       {!counting && !v.out && <p className="text-lg font-bold">The vote was tied. Nobody leaves today.</p>}
       {!counting && v.out && phase === "pardon" && pardonChoice}
-      {unmasked && v.out && (
-        <div className="card flex flex-col items-center gap-3 px-5 py-5 text-center">
-          <div className="relative">
-            <Avatar p={people.get(v.out)} size="h-24 w-24 text-4xl" />
-            <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-              {v.pardoned ? <Stamp text="PARDONED" colour={GREEN} size="text-3xl" /> : v.role === "murderer" ? <Stamp text="GUILTY" colour={RED} /> : <Stamp text="INNOCENT" colour={GREEN} size="text-3xl" />}
-            </span>
-          </div>
-          {v.pardoned ? (
-            <p className="font-display text-2xl leading-tight">
-              {w.pardon} used. {name(v.out)} {v.out === me ? "stay" : "stays"}, and {v.out === me ? "your" : "their"} secret stays too.
-            </p>
-          ) : (
-            <>
-              <p className="font-display text-2xl leading-tight">{w.votedOut(name(v.out), v.out === me)}</p>
-              <p className="text-xl font-bold">
-                {name(v.out)} {v.out === me ? "were" : "was"} {v.role === "murderer" ? (s.settings.murderers > 1 ? `${art(cap(w.bad))}!` : `the ${cap(w.bad)}!`) : `${art(cap(w.good))}.`}
-              </p>
-              {myTargets.includes(v.out) && v.role !== "murderer" && (
-                <p className="text-sm font-bold">
-                  {name(v.out)} was one of yours to frame. {toGo > 0 ? `${toGo} to go.` : "That's all of them."}
-                </p>
-              )}
-            </>
-          )}
-        </div>
-      )}
     </div>
   );
 }

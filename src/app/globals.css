@@ -270,7 +270,8 @@ html[data-frame-night] .bg-ground h1.text-ink {
 /* Framed stage 2: stamps slam, votes slide in, morning sweeps back to paper. */
 .framed-stamp {
   animation: framed-stamp 0.3s cubic-bezier(0.2, 1.6, 0.4, 1) both;
-  background: rgba(255, 241, 207, 0.9);
+  /* see-through, like ink on a photo: the face underneath still shows */
+  background: transparent;
   letter-spacing: 0.04em;
   /* a rough edge: the border is broken in a few places, like a worn rubber stamp */
   mask-image: radial-gradient(circle at 12% 0%, transparent 3px, #000 3.5px), radial-gradient(circle at 70% 100%, transparent 3px, #000 3.5px);
