@@ -6,13 +6,14 @@
 // shoulder. Votes are shown name by name only after everyone has voted.
 // Copy is a tech lead draft for the CEO seat to rewrite.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { message } from "@/lib/client/session";
-import { GUARDS_TO_SAVE, QUICK_LINES, type Whisper, type MurderMine, type MurderPublic, type MurderSettings, type VoteDay } from "@/games/murder/shape";
+import { GUARDS_TO_SAVE, MORNING_MS, QUICK_LINES, voteTimes, type Whisper, type MurderMine, type MurderPublic, type MurderSettings, type VoteDay } from "@/games/murder/shape";
 import { THEMES, art, cap, themeOf, type ThemeKey, type ThemeWords } from "@/games/murder/themes";
 import { Avatar, type Person } from "./mr-white-play";
 import { Emblem, useThemeBackdrop } from "./frame-art";
 import { NightScreen, RoleCard } from "./framed-night";
+import { MorningNews, VoteReveal, morningOn, useServerNow } from "./framed-reveal";
 
 type Act = (type: string, payload?: Record<string, unknown>) => Promise<{ ok?: boolean; reason?: string } | null>;
 
@@ -218,7 +219,9 @@ export function MurderPlay({
   useThemeBackdrop(w.key, phase === "night");
   const alive = s.alive.includes(me);
   const name = (id: string) => (id === me ? "You" : people.get(id)?.name ?? "Someone");
-  const hostName = people.get(hostId)?.name ?? "the host";
+  // Ticks only while the morning news is playing, so the day screen follows it on every phone together.
+  const morningStart = phase === "day" && s.morning && s.phaseStartedAt ? Date.parse(s.phaseStartedAt) : null;
+  const serverNow = useServerNow(morningStart !== null ? morningStart + MORNING_MS + 500 : 0, 200);
   const stage = `${phase}:${s.day}:${s.election?.round ?? 0}:${s.votes.length}`;
   const [lastStage, setLastStage] = useState(stage);
   if (stage !== lastStage) {
@@ -267,6 +270,15 @@ export function MurderPlay({
 
   if (phase === "night") {
     return <NightScreen s={s} mine={mine} me={me} hostId={hostId} people={people} go={go} busy={busy} />;
+  }
+
+  if (phase === "day" && morningOn(s, phase, serverNow)) {
+    return (
+      <section className="flex flex-1 flex-col gap-4">
+        {header}
+        <MorningNews s={s} me={me} w={w} people={people} now={serverNow} />
+      </section>
+    );
   }
 
   if (phase === "day" || phase === "election") {
@@ -402,7 +414,7 @@ export function MurderPlay({
   }
 
   if (phase === "pardon" || phase === "reveal") {
-    return <Reveal w={w} phase={phase} s={s} me={me} isHost={isHost} hostName={hostName} people={people} name={name} go={go} busy={busy} errorLine={errorLine} passing={passing} />;
+    return <Reveal w={w} phase={phase} s={s} me={me} mine={mine} isHost={isHost} people={people} name={name} go={go} busy={busy} errorLine={errorLine} passing={passing} />;
   }
 
   return null;
@@ -413,8 +425,8 @@ function Reveal({
   phase,
   s,
   me,
+  mine,
   isHost,
-  hostName,
   people,
   name,
   go,
@@ -426,8 +438,8 @@ function Reveal({
   phase: string;
   s: MurderPublic;
   me: string;
+  mine: MurderMine | null;
   isHost: boolean;
-  hostName: string;
   people: Map<string, Person>;
   name: (id: string) => string;
   go: (type: string, payload?: Record<string, unknown>) => Promise<unknown>;
@@ -436,98 +448,78 @@ function Reveal({
   passing: React.ReactNode;
 }) {
   const v = s.votes[s.votes.length - 1];
-  const fromVote = !!v && v.day === s.day && (phase === "pardon" || v.entries.length > 0 || !!v.out);
-  const total = fromVote ? v.entries.length : 0;
-  const key = `${s.day}:${s.votes.length}`;
-  const [shown, setShown] = useState({ key, n: 0 });
-  const n = shown.key === key ? shown.n : 0;
-  useEffect(() => {
-    if (n >= total) return;
-    const t = setTimeout(() => setShown({ key, n: n + 1 }), 900);
-    return () => clearTimeout(t);
-  }, [n, total, key]);
-  const allShown = n >= total;
+  const t = v && v.day === s.day ? voteTimes(v) : null;
+  const moveOn = t?.moveOn ?? null;
+  // Tick until the moment the game moves on (or, while a Pardon is pending, until it is decided).
+  const now = useServerNow(t ? (moveOn === null ? null : moveOn + 1500) : 0);
   const holder = s.cardHolder === me && s.alive.includes(me);
+  const sent = useRef<string | null>(null);
+  const dueKey = `${s.day}:${v?.settledAt ?? ""}`;
+  const due = moveOn !== null && now >= moveOn + (s.team.indexOf(me) % 4) * 250;
+  // The game moves itself on: whichever phone gets there first sends it, the rest are ignored.
+  useEffect(() => {
+    if (!due || phase !== "reveal" || sent.current === dueKey) return;
+    if (s.passing && !s.winner) return;
+    sent.current = dueKey;
+    void go("move_on", { day: s.day });
+  }, [due, phase, dueKey, go, s.day, s.passing, s.winner]);
+  const [menu, setMenu] = useState(false);
 
+  if (!v || !t) {
+    return (
+      <section className="flex flex-1 flex-col gap-4">
+        <p className="text-lg">Counting...</p>
+      </section>
+    );
+  }
+  const pardonChoice = (
+    <div className="card flex flex-col gap-3 px-5 py-4">
+      {holder ? (
+        <>
+          <p className="font-display text-2xl leading-tight">Save {name(v.out ?? "")} with your {w.pardon}?</p>
+          <button type="button" disabled={busy} onClick={() => go("pardon", { day: s.day, use: true })} className={primary}>
+            Save {name(v.out ?? "")}
+          </button>
+          <button type="button" disabled={busy} onClick={() => go("pardon", { day: s.day, use: false })} className={secondary}>
+            Let it happen
+          </button>
+        </>
+      ) : (
+        <div className="flex items-center gap-3">
+          <span className="framed-glow rounded-full">
+            <Avatar p={people.get(s.cardHolder ?? "")} size="h-12 w-12 text-xl" />
+          </span>
+          <p className="font-display text-2xl leading-tight">{name(s.cardHolder ?? "")} is deciding...</p>
+        </div>
+      )}
+    </div>
+  );
+  const unmasked = t.unmask !== null && now >= t.unmask;
+  const done = phase === "reveal" && (v.out ? unmasked : now >= t.spotlight);
   return (
     <section className="flex flex-1 flex-col gap-4">
       <span className="text-sm font-bold tracking-widest text-muted">DAY {s.day}</span>
-      {fromVote && (
-        <div className="card flex flex-col gap-1 px-5 py-4 text-lg">
-          <span className="text-xs font-bold tracking-widest text-muted">THE VOTES{v.showdown ? ` · ${w.showdown.toUpperCase()}` : ""}</span>
-          {v.entries.slice(0, n).map((e) => (
-            <p key={e.voter}>
-              <strong>{name(e.voter)}</strong> {e.voter === me ? "vote" : "votes"} <strong>{name(e.vote)}</strong>
-            </p>
-          ))}
-          {!allShown && <p className="text-muted">...</p>}
-        </div>
-      )}
-      {allShown && phase === "pardon" && v.out && (
-        <div className="card flex flex-col gap-3 px-5 py-4">
-          <p className="font-display text-2xl font-bold">{cap(w.house)} has voted out {name(v.out)}.</p>
-          {holder ? (
-            <>
-              <p>You hold {w.pardon}. You can use it once: {name(v.out)} stays, and nobody learns what they are.</p>
-              <button type="button" disabled={busy} onClick={() => go("pardon", { day: s.day, use: true })} className={secondary}>
-                Use {w.pardon} on {name(v.out)}
-              </button>
-              <button type="button" disabled={busy} onClick={() => go("pardon", { day: s.day, use: false })} className={small}>
-                Let the vote stand
-              </button>
-            </>
-          ) : (
-            <p className="text-lg">Everyone looks at {name(s.cardHolder ?? "")}. Will they use {w.pardon}?</p>
-          )}
-        </div>
-      )}
-      {allShown && phase === "reveal" && (
-        <>
-          {fromVote && (
-            <div className="card flex flex-col gap-2 px-5 py-4 text-lg">
-              {!v.out ? (
-                <p className="font-bold">The vote was tied. Nobody leaves.</p>
-              ) : v.pardoned ? (
-                <p className="font-bold">{name(s.cardHolder ?? "")} used {w.pardon} on {name(v.out)}. They stay, and their secret stays with them.</p>
-              ) : (
-                <>
-                  <p className="font-display text-2xl font-bold">
-                    {name(v.out)} {v.out === me ? "were" : "was"} {art(v.role === "murderer" ? w.bad : w.good)}.
-                  </p>
-                  {v.target && <p className="font-bold">And a target. The frame worked.</p>}
-                </>
-              )}
-            </div>
-          )}
-          {s.winner && s.endReveal && (
-            <div className="flex flex-col items-center gap-3 py-2">
-              <Emblem theme={w.key} size={64} />
-              <span
-                className={`rounded-3xl border-[5px] px-5 py-3 text-center font-display text-4xl font-bold leading-none text-white shadow-[6px_6px_0_#111] ${s.winner === "guests" ? "border-[#1f6b3a] bg-[#3da35d]" : "border-ink"}`}
-                style={{ transform: "rotate(-3deg)", ...(s.winner === "guests" ? {} : { background: w.badColour }) }}
-              >
-                {s.winner === "guests" ? `The ${w.goods} win` : `The ${w.bads} win`}
-              </span>
-              <p className="text-center text-lg">
-                The {w.bads} were <strong>{s.endReveal.murderers.map(name).join(" and ")}</strong>. They had to frame <strong>{s.endReveal.targets.map(name).join(" and ")}</strong>.
-              </p>
-            </div>
-          )}
-          {passing}
-          <House s={s} people={people} me={me} />
-        </>
-      )}
-      <PastVotes votes={s.votes.slice(0, -1)} name={name} w={w} />
+      <div className="flex justify-end">
+        <RoleCard mine={mine} s={s} people={people} me={me} variant="corner" />
+      </div>
+      <VoteReveal s={s} v={v} phase={phase} me={me} mine={mine} w={w} people={people} now={now} pardonChoice={pardonChoice} />
+      {done && s.winner && <p className="text-center font-display text-2xl">The game is over. The final scores are next.</p>}
+      {done && !s.winner && !s.passing && <p className="text-center font-bold">{w.nightTitle} in a moment.</p>}
+      {done && passing}
+      {done && <PastVotes votes={s.votes.slice(0, -1)} name={name} w={w} />}
       {errorLine}
-      {phase === "reveal" &&
-        allShown &&
-        (isHost ? (
-          <button type="button" disabled={busy || (!!s.passing && !s.winner)} onClick={() => go("next", { day: s.day })} className={`${primary} mt-auto`}>
-            {s.winner ? "See the final scores" : w.nightTitle}
+      {isHost && phase === "reveal" && done && (
+        <div className="mt-auto flex flex-col gap-2">
+          <button type="button" onClick={() => setMenu(!menu)} className={`${small} self-center`}>
+            Host menu
           </button>
-        ) : (
-          <p className="mt-auto text-center text-muted">Waiting for {hostName}</p>
-        ))}
+          {menu && (
+            <button type="button" disabled={busy || (!!s.passing && !s.winner)} onClick={() => go("next", { day: s.day })} className={small}>
+              {s.winner ? "Show the final scores now" : "Start the night now"}
+            </button>
+          )}
+        </div>
+      )}
     </section>
   );
 }

@@ -74,6 +74,40 @@ export interface VoteDay {
   role: "murderer" | "guest" | null;
   target: boolean;
   blackmail: boolean;
+  /** Server time the votes were counted: the reveal on every phone is timed from this. */
+  countedAt?: string | null;
+  /** Server time the result was settled (after any Pardon decision): the unmasking is timed from this. */
+  settledAt?: string | null;
+}
+
+// Public moments are timed from server timestamps, so every phone shows them together
+// (Framed brief, 24 Dec: "lands on every phone at the same instant").
+export const MORNING_MS = 4500;
+export const VOTE_INTRO_MS = 1800;
+export const PER_VOTE_MS = 1000;
+export const SPOTLIGHT_MS = 1800;
+export const UNMASK_HOLD_MS = 6500;
+
+export interface VoteTimes {
+  counted: number;
+  /** When vote i (0-based) lands. */
+  voteAt: (i: number) => number;
+  spotlight: number;
+  /** null while a Pardon decision is pending, or when nobody went out. */
+  unmask: number | null;
+  /** When night falls (or the game ends) by itself; null while a Pardon decision is pending. */
+  moveOn: number | null;
+}
+
+export function voteTimes(v: VoteDay): VoteTimes | null {
+  if (!v.countedAt) return null;
+  const counted = Date.parse(v.countedAt);
+  const voteAt = (i: number) => counted + VOTE_INTRO_MS + i * PER_VOTE_MS;
+  const spotlight = voteAt(v.entries.length) - PER_VOTE_MS + 700;
+  if (!v.settledAt) return { counted, voteAt, spotlight, unmask: null, moveOn: null };
+  if (!v.out) return { counted, voteAt, spotlight, unmask: null, moveOn: spotlight + UNMASK_HOLD_MS };
+  const unmask = Math.max(Date.parse(v.settledAt) + 700, spotlight + SPOTLIGHT_MS);
+  return { counted, voteAt, spotlight, unmask, moveOn: unmask + UNMASK_HOLD_MS };
 }
 
 export interface Departure {

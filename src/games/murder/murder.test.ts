@@ -4,7 +4,7 @@ import { LOBBY, RESULTS, applyRoomAction } from "@/engine/room";
 import { seededRng } from "@/engine/rng";
 import type { GameContext, Player, PrivateMap, RoomSnapshot } from "@/engine/types";
 import { MURDER } from "./index";
-import { checkSettings, defaultSettings, type MurderMine, type MurderPublic } from "./shape";
+import { PER_VOTE_MS, checkSettings, defaultSettings, voteTimes, type MurderMine, type MurderPublic } from "./shape";
 import { THEMES, art } from "./themes";
 import "../index";
 
@@ -382,6 +382,33 @@ describe("Framed stage 1: Got it and night refusals", () => {
     expect(t.s.ready ?? []).not.toContain(late);
     t.act(late, "ready", { day: 1, phase: "day", ready: true });
     expect(t.s.ready).toContain(late);
+  });
+
+  it("times the vote reveal from the server clock and moves itself on afterwards", () => {
+    const t = new Table(make(6));
+    t.start(6);
+    t.night({ action: "nothing", player: null });
+    expect(t.room.phase).toBe("day");
+    t.act("mum", "next", { day: 1 });
+    expect(t.room.phase).toBe("vote");
+    const out = t.plain[0];
+    t.voteOut(out);
+    expect(t.room.phase).toBe("reveal");
+    const v = t.s.votes[t.s.votes.length - 1];
+    expect(v.countedAt).toBe(new Date(t.clock).toISOString());
+    expect(v.settledAt).toBe(v.countedAt);
+    const times = voteTimes(v)!;
+    // Each vote lands a second apart after the intro; the unmasking follows the spotlight.
+    expect(times.voteAt(1) - times.voteAt(0)).toBe(PER_VOTE_MS);
+    expect(times.unmask).toBeGreaterThan(times.spotlight);
+    const anyone = t.s.alive[1];
+    expect(t.act(anyone, "move_on", { day: 1 })).toMatchObject({ ok: false, reason: "too_soon" });
+    t.clock = times.moveOn!;
+    expect(t.act(anyone, "move_on", { day: 1 }).ok).toBe(true);
+    expect(t.room.phase).toBe("night");
+    expect(t.s.day).toBe(2);
+    // A second phone sending the same thing is ignored.
+    expect(t.act(t.s.alive[0], "move_on", { day: 1 })).toMatchObject({ ok: true, noop: true });
   });
 
   it("uses the brief's presets: 5 to 6 players get Kill, Silence and Guarding; 7 and up get two baddies and the Pardon", () => {

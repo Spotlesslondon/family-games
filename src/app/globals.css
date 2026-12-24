@@ -266,3 +266,95 @@ html[data-frame-night] .bg-ground h1.text-ink {
     animation: none;
   }
 }
+
+/* Framed stage 2: stamps slam, votes slide in, morning sweeps back to paper. */
+.framed-stamp {
+  animation: framed-stamp 0.3s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+  background: rgba(255, 241, 207, 0.9);
+  letter-spacing: 0.04em;
+  /* a rough edge: the border is broken in a few places, like a worn rubber stamp */
+  mask-image: radial-gradient(circle at 12% 0%, transparent 3px, #000 3.5px), radial-gradient(circle at 70% 100%, transparent 3px, #000 3.5px);
+  mask-composite: intersect;
+  -webkit-mask-composite: source-in;
+}
+@keyframes framed-stamp {
+  0% {
+    transform: rotate(var(--tilt, -6deg)) scale(1.8);
+    opacity: 0;
+  }
+  60% {
+    transform: rotate(var(--tilt, -6deg)) scale(0.92, 1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(var(--tilt, -6deg)) scale(1);
+  }
+}
+.framed-slide-in {
+  animation: framed-slide-in 0.6s ease-out both;
+}
+@keyframes framed-slide-in {
+  from {
+    transform: translateX(-40px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.framed-sunrise {
+  animation: framed-sunrise 0.8s ease-out both;
+}
+@keyframes framed-sunrise {
+  from {
+    background: #111111;
+  }
+  to {
+    background: transparent;
+  }
+}
+.framed-sun {
+  animation: framed-sun-up 0.8s 0.2s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+@keyframes framed-sun-up {
+  from {
+    transform: translateY(40px) scale(0.6);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.framed-glow {
+  animation: framed-glow 1.2s ease-in-out infinite alternate;
+}
+@keyframes framed-glow {
+  from {
+    box-shadow: 0 0 0 0 #ffd23f;
+  }
+  to {
+    box-shadow: 0 0 0 8px #ffd23f;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .framed-stamp,
+  .framed-slide-in,
+  .framed-sunrise,
+  .framed-sun {
+    animation: framed-fade 0.2s ease-out both;
+  }
+  .framed-glow {
+    animation: none;
+    box-shadow: 0 0 0 6px #ffd23f;
+  }
+}
+@keyframes framed-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

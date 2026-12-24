@@ -29,6 +29,7 @@ import {
   POINTS_GUEST_WIN,
   POINTS_MURDERER_WIN,
   checkSettings,
+  voteTimes,
   defaultSettings,
   type CardKey,
   type MurderMine,
@@ -195,24 +196,29 @@ function validPick(s: MurderPublic, priv: PrivateMap, actor: string, payload: Re
 function tally(ctx: GameContext, s: MurderPublic, priv: PrivateMap): TurnResult {
   const day = s.votes[s.votes.length - 1];
   const entries = s.alive.map((id) => ({ voter: id, vote: mineOf(priv, id).vote ?? "" })).filter((e) => e.vote);
+  // Shown one by one at the reveal, in random order, so the order gives nothing away.
+  for (let i = entries.length - 1; i > 0; i--) {
+    const j = Math.floor(ctx.rng() * (i + 1));
+    [entries[i], entries[j]] = [entries[j], entries[i]];
+  }
   const count: Record<string, number> = {};
   for (const e of entries) count[e.vote] = (count[e.vote] ?? 0) + 1;
   const top = Math.max(0, ...Object.values(count));
   const leaders = Object.keys(count).filter((k) => count[k] === top);
   const out = top > 0 && leaders.length === 1 ? leaders[0] : null;
-  const settled: VoteDay = { ...day, entries, out, pardoned: false, role: null, target: false };
+  const settled: VoteDay = { ...day, entries, out, pardoned: false, role: null, target: false, countedAt: ctx.now, settledAt: null };
   const rows: PrivateMap = {};
   for (const id of s.team) rows[id] = row({ ...mineOf(priv, id), vote: null });
   const next: MurderPublic = { ...s, votes: [...s.votes.slice(0, -1), settled] };
   const canPardon = out && s.settings.cards.pardon && !s.pardonUsed && s.cardHolder && s.alive.includes(s.cardHolder) && s.cardHolder !== out;
   if (canPardon) return accept({ phase: "pardon", phaseEndsAt: null, state: pub(next), private: rows });
-  return settle(next, priv, rows, false);
+  return settle(next, priv, rows, false, ctx.now);
 }
 
-function settle(s: MurderPublic, priv: PrivateMap, rows: PrivateMap | undefined, pardoned: boolean): TurnResult {
+function settle(s: MurderPublic, priv: PrivateMap, rows: PrivateMap | undefined, pardoned: boolean, now: string): TurnResult {
   const day = s.votes[s.votes.length - 1];
   let next: MurderPublic = { ...s };
-  let settled: VoteDay = { ...day, pardoned };
+  let settled: VoteDay = { ...day, pardoned, settledAt: now };
   if (day.out && !pardoned) {
     const role = isMurderer(priv, day.out) ? "murderer" : "guest";
     const targets = mineOf(priv, s.team.find((id) => isMurderer(priv, id))!).targets ?? [];
@@ -345,6 +351,19 @@ export const murder: GameModule = {
           return startNight(s, priv, s.day + 1, ctx.now);
         }
         return noop();
+      }
+
+      case "move_on": {
+        // Any phone moves the game on once the unmasking has had its moment: no Next button.
+        if (phase !== "reveal" || payload.day !== s.day) return noop();
+        if (!s.team.includes(actor)) return reject("not_playing");
+        const v = s.votes[s.votes.length - 1];
+        const t = v ? voteTimes(v) : null;
+        // A little early is allowed: phone clocks are lined up to the server's, not exactly.
+        if (!t || t.moveOn === null || Date.parse(ctx.now) < t.moveOn - 1000) return reject("too_soon");
+        if (s.winner) return s.finished ? noop() : accept({ state: pub({ ...s, finished: true }) });
+        if (s.passing) return reject("waiting_for_pass");
+        return startNight(s, priv, s.day + 1, ctx.now);
       }
 
       case "night_pick": {
@@ -490,7 +509,7 @@ export const murder: GameModule = {
         if (phase !== "pardon" || payload.day !== s.day) return noop();
         if (actor !== s.cardHolder) return reject("not_card_holder");
         const use = payload.use === true;
-        return settle({ ...s, pardonUsed: s.pardonUsed || use }, priv, undefined, use);
+        return settle({ ...s, pardonUsed: s.pardonUsed || use }, priv, undefined, use, ctx.now);
       }
 
       case "pass_card": {

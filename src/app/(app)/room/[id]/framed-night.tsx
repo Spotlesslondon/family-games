@@ -19,7 +19,7 @@ const BLUE = "#2F6BFF";
 
 type Go = (type: string, payload?: Record<string, unknown>) => Promise<{ ok?: boolean; reason?: string } | null | unknown>;
 
-const buzz = (ms: number | number[]) => {
+export const buzz = (ms: number | number[]) => {
   try {
     navigator.vibrate?.(ms);
   } catch {
