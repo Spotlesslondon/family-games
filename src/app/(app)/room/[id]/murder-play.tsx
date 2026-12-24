@@ -94,7 +94,7 @@ function ReadyBar({ s, me, label, go, busy, waitingNote }: { s: MurderPublic; me
         type="button"
         aria-pressed={mine}
         disabled={busy}
-        onClick={() => go("ready", { day: s.day, ready: !mine })}
+        onClick={() => go("ready", { day: s.day, phase: "day", ready: !mine })}
         className={`btn h-16 w-full font-display text-2xl font-bold disabled:opacity-60 ${mine ? "btn-secondary" : "btn-primary text-ink"}`}
       >
         {mine ? "Not ready yet" : label}

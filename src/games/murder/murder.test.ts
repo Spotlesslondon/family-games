@@ -370,6 +370,20 @@ describe("Framed stage 1: Got it and night refusals", () => {
     expect(t.s.morning).toMatchObject({ killed: null, silenced: null });
   });
 
+  it("does not count a late Ready for morning tap as ready to vote", () => {
+    const t = new Table(make(8));
+    t.act("mum", "start_game", { gameId: MURDER, options: { murderers: 2, targets: 2 } });
+    for (const id of t.s.alive) t.act(id, "got_it");
+    for (const m of t.murderers) t.act(m, "night_pick", { day: 1, action: "nothing", player: null });
+    t.dawn();
+    expect(t.room.phase).toBe("day");
+    const late = t.s.alive[0];
+    expect(t.act(late, "ready", { day: 1, phase: "night", ready: true })).toMatchObject({ ok: true, noop: true });
+    expect(t.s.ready ?? []).not.toContain(late);
+    t.act(late, "ready", { day: 1, phase: "day", ready: true });
+    expect(t.s.ready).toContain(late);
+  });
+
   it("uses the brief's presets: 5 to 6 players get Kill, Silence and Guarding; 7 and up get two baddies and the Pardon", () => {
     expect(defaultSettings(6)).toMatchObject({ murderers: 1, targets: 1, cards: { kill: true, silence: true, blackmail: false, pardon: false, guard: true } });
     expect(defaultSettings(8)).toMatchObject({ murderers: 2, targets: 2, cards: { kill: true, silence: true, blackmail: true, pardon: true, guard: false } });

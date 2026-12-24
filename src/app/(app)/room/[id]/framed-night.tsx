@@ -468,7 +468,7 @@ export function NightScreen({ s, mine, me, hostId, people, go, busy }: { s: Murd
         type="button"
         aria-pressed={ready}
         disabled={busy}
-        onClick={() => go("ready", { day: s.day, ready: !ready })}
+        onClick={() => go("ready", { day: s.day, phase: "night", ready: !ready })}
         className="h-[68px] rounded-[6px] border-4 font-display text-[25px] disabled:opacity-60"
         style={ready ? { background: NIGHT_CARD, color: PAPER, borderColor: PAPER, boxShadow: `5px 5px 0 ${PAPER}` } : { background: YELLOW, color: INK, borderColor: INK, boxShadow: `5px 5px 0 ${PAPER}` }}
       >

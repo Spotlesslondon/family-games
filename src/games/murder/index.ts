@@ -403,6 +403,8 @@ export const murder: GameModule = {
       case "ready": {
         // "Ready for morning" / "Ready to vote". Everyone has the button, so pressing it gives nothing away.
         if ((phase !== "night" && phase !== "day") || payload.day !== s.day) return noop();
+        // Night N and day N share a number: a "Ready for morning" tap that lands after dawn must not count as ready to vote.
+        if (payload.phase !== undefined && payload.phase !== phase) return noop();
         if (!s.alive.includes(actor)) return reject("not_playing");
         const on = payload.ready !== false;
         const was = s.ready ?? [];
