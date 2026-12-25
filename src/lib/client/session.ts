@@ -219,6 +219,8 @@ const MESSAGES: Record<string, string> = {
   cannot_kill_target: "You cannot kill a guest you have to frame.",
   no_kills_left: "You have no kills left.",
   card_off: "That card is not in this game.",
+  ghosts_only: "Only Ghosts can do that.",
+  already_locked: "You've already locked in your guess.",
   cannot_pick_self: "You can't pick yourself for that.",
   cannot_kill_partner: "You can't pick your partner for that.",
   night_only: "Messages can only be sent at night.",

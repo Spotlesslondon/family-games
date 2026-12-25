@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { message } from "@/lib/client/session";
-import { GUARDS_TO_SAVE, MORNING_MS, QUICK_LINES, voteTimes, type Whisper, type MurderMine, type MurderPublic, type MurderSettings, type VoteDay } from "@/games/murder/shape";
+import { GHOST_LOCK_POINTS, GUARDS_TO_SAVE, MORNING_MS, QUICK_LINES, voteTimes, type Whisper, type MurderMine, type MurderPublic, type MurderSettings, type VoteDay } from "@/games/murder/shape";
 import { THEMES, art, cap, themeOf, type ThemeKey, type ThemeWords } from "@/games/murder/themes";
 import { Avatar, type Person } from "./mr-white-play";
 import { Emblem, useThemeBackdrop } from "./frame-art";
@@ -42,6 +42,53 @@ function useAct(act: Act) {
     </p>
   );
   return { go, busy, errorLine };
+}
+
+/** Ghosts: anyone murdered or voted out (Framed brief section 8). They can't talk, but they keep a
+ * job: guess who goes today (1 point), and once, lock in the baddies (3 points). Their points show
+ * only on the final screen as Best ghost. */
+function GhostPanel({ s, mine, me, people, w, go, busy }: { s: MurderPublic; mine: MurderMine | null; me: string; people: Map<string, Person>; w: ThemeWords; go: (type: string, payload?: Record<string, unknown>) => Promise<unknown>; busy: boolean }) {
+  const [guess, setGuess] = useState<string | null>(null);
+  const [lock, setLock] = useState<string[]>([]);
+  const [locking, setLocking] = useState(false);
+  const name = (id: string) => (id === me ? "You" : people.get(id)?.name ?? "Someone");
+  const guessed = mine?.ghostGuess?.day === s.day ? mine.ghostGuess.player : null;
+  const need = s.settings.murderers;
+  const locked = mine?.ghostLock ?? null;
+  const canLock = mine?.role !== "murderer";
+  return (
+    <div className="card flex flex-col gap-3 px-4 py-4">
+      <span className="font-display text-2xl leading-tight">You&apos;re a Ghost</span>
+      <p className="font-bold">Ghosts can&apos;t talk. Not even a cough.</p>
+      <p>Guess who goes today. 1 point if you&apos;re right.</p>
+      <Grid ids={s.alive} people={people} me={me} pick={guessed ?? guess} onPick={(id) => {
+        setGuess(id);
+        void go("ghost_guess", { day: s.day, player: id });
+      }} />
+      <p className="text-sm font-bold">{guessed ? `Your guess: ${name(guessed)} goes.` : "No guess yet."}</p>
+      {canLock &&
+        (locked?.length ? (
+          <p className="font-bold">
+            Locked in: {locked.map(name).join(" and ")}. {GHOST_LOCK_POINTS} points if you&apos;re right.
+          </p>
+        ) : locking ? (
+          <>
+            <p>
+              Pick {need === 1 ? `the ${w.bad}` : `the ${need} ${w.bads}`}. {GHOST_LOCK_POINTS} points if you get {need === 1 ? "it" : "them all"} right. You only get one go.
+            </p>
+            <Grid ids={s.team.filter((x) => x !== me)} people={people} me={me} pick={null} onPick={(id) => setLock((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id].slice(-need)))} />
+            <p className="text-sm font-bold">{lock.length ? `Picked: ${lock.map(name).join(", ")}` : "Tap to pick."}</p>
+            <button type="button" disabled={busy || lock.length !== need} onClick={() => go("ghost_lock", { players: lock })} className={secondary}>
+              Lock it in
+            </button>
+          </>
+        ) : (
+          <button type="button" onClick={() => setLocking(true)} className={small}>
+            Lock in the {need === 1 ? w.bad : w.bads} ({GHOST_LOCK_POINTS} points)
+          </button>
+        ))}
+    </div>
+  );
 }
 
 function Grid({
@@ -320,7 +367,7 @@ export function MurderPlay({
                 : `Second round. Choose between the top ${e.candidates?.length ?? 2}.`}
             </p>
             {!alive ? (
-              <p>You are out. Watch {w.house} decide.</p>
+              <GhostPanel s={s} mine={mine} me={me} people={people} w={w} go={go} busy={busy} />
             ) : voted ? (
               <p className="font-bold">Your vote is in. Waiting for: {s.alive.filter((id) => !e.voted.includes(id)).map(name).join(", ")}</p>
             ) : (
@@ -354,6 +401,7 @@ export function MurderPlay({
         )}
         <House s={s} people={people} me={me} />
         <PastVotes votes={s.votes} name={name} w={w} />
+        {phase === "day" && !alive && s.departed.some((d) => d.id === me) && <GhostPanel s={s} mine={mine} me={me} people={people} w={w} go={go} busy={busy} />}
         {errorLine}
         {phase === "day" && alive && (
           <div className="mt-auto">
@@ -386,7 +434,7 @@ export function MurderPlay({
         )}
         {today?.blackmail && <p className="font-bold">{w.blackmailed}</p>}
         {!alive ? (
-          <p className="card px-4 py-4">You are out. Watch {w.house} vote.</p>
+          <GhostPanel s={s} mine={mine} me={me} people={people} w={w} go={go} busy={busy} />
         ) : voted ? (
           <p className="card px-4 py-4 text-lg font-bold">Your vote is in. Waiting for: {s.alive.filter((id) => !s.voted.includes(id)).map(name).join(", ")}</p>
         ) : (
@@ -547,6 +595,22 @@ export function MurderResults({ state: s, me, hostId, people, act }: { state: Mu
           </p>
         ))}
       </div>
+      {(() => {
+        const g = s.endReveal?.ghosts ?? {};
+        const ids = Object.keys(g);
+        if (!ids.length) return null;
+        const top = Math.max(...ids.map((id) => g[id]));
+        const best = ids.filter((id) => g[id] === top);
+        return (
+          <div className="card flex items-center gap-3 px-5 py-4">
+            <span className="font-display text-xl leading-tight">Best ghost</span>
+            <span className="flex-1 text-lg font-bold">{best.map(name).join(" and ")}</span>
+            <span className="font-display text-xl">
+              {top} {top === 1 ? "point" : "points"}
+            </span>
+          </div>
+        );
+      })()}
       <PastVotes votes={s.votes} name={name} w={w} />
       {(s.timings ?? []).length > 0 && (
         <p className="text-sm text-muted">

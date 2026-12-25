@@ -83,6 +83,8 @@ export interface VoteDay {
 // Public moments are timed from server timestamps, so every phone shows them together
 // (Framed brief, 24 Dec: "lands on every phone at the same instant").
 export const MORNING_MS = 4500;
+export const GHOST_GUESS_POINTS = 1;
+export const GHOST_LOCK_POINTS = 3;
 export const VOTE_INTRO_MS = 1800;
 export const PER_VOTE_MS = 1000;
 export const SPOTLIGHT_MS = 1800;
@@ -147,7 +149,7 @@ export interface MurderPublic {
   framed: number;
   winner: "murderers" | "guests" | null;
   /** Revealed at the end: who the murderers were and who they had to frame. */
-  endReveal: { murderers: string[]; targets: string[] } | null;
+  endReveal: { murderers: string[]; targets: string[]; ghosts?: Record<string, number> } | null;
   scores: Record<string, number>;
   finished: boolean;
 }
@@ -164,6 +166,11 @@ export interface MurderMine {
   /** Private until everyone has voted. */
   vote?: string | null;
   elect?: string | null;
+  /** Ghosts (players who are out): today's guess of who goes, and their one lock-in of the baddies. Private. */
+  ghostGuess?: { day: number; player: string } | null;
+  ghostLock?: string[] | null;
+  /** Ghost points so far, shown only on the final screen as Best ghost. They never touch who wins. */
+  ghostPoints?: number;
   /** Night messages to and from this phone. Private: never in public state. */
   inbox?: Whisper[];
   sent?: Whisper[];

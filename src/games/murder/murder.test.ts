@@ -411,6 +411,36 @@ describe("Framed stage 1: Got it and night refusals", () => {
     expect(t.act(t.s.alive[0], "move_on", { day: 1 })).toMatchObject({ ok: true, noop: true });
   });
 
+  it("lets Ghosts guess who goes and lock in the baddies, scored only on the final screen", () => {
+    const t = new Table(make(6));
+    t.start(6, { murderers: 1, targets: 1, cards: { kill: true, silence: false, blackmail: false, pardon: false, showdown: false, guard: false } });
+    const [m] = t.murderers;
+    const victim = t.plain[0];
+    t.night({ action: "kill", player: victim });
+    expect(t.s.morning?.killed).toBe(victim);
+    // Alive players are not Ghosts.
+    expect(t.act(t.plain[0], "ghost_guess", { day: 1, player: m })).toMatchObject({ ok: false, reason: "ghosts_only" });
+    const out = t.plain[0];
+    expect(t.act(victim, "ghost_guess", { day: 1, player: out }).ok).toBe(true);
+    expect(t.act(victim, "ghost_lock", { players: [m, out] })).toMatchObject({ ok: false, reason: "bad_choice" });
+    expect(t.act(victim, "ghost_lock", { players: [m] }).ok).toBe(true);
+    expect(t.act(victim, "ghost_lock", { players: [out] })).toMatchObject({ ok: false, reason: "already_locked" });
+    t.act("mum", "next", { day: 1 });
+    t.voteOut(out);
+    expect(t.room.phase).toBe("reveal");
+    expect(t.me(victim).ghostPoints).toBe(1);
+    // Ghost points stay off the public scores.
+    expect(t.s.scores[victim] ?? 0).toBe(0);
+    // Day 2: vote the murderer out; the game ends and the ghost's lock-in pays.
+    t.act("mum", "next", { day: 1 });
+    t.night({ action: "nothing", player: null });
+    t.act("mum", "next", { day: 2 });
+    t.voteOut(m);
+    expect(t.s.winner).toBe("guests");
+    expect(t.s.endReveal?.ghosts?.[victim]).toBe(1 + 3);
+    expect(t.s.endReveal?.ghosts?.[out]).toBe(0);
+  });
+
   it("uses the brief's presets: 5 to 6 players get Kill, Silence and Guarding; 7 and up get two baddies and the Pardon", () => {
     expect(defaultSettings(6)).toMatchObject({ murderers: 1, targets: 1, cards: { kill: true, silence: true, blackmail: false, pardon: false, guard: true } });
     expect(defaultSettings(8)).toMatchObject({ murderers: 2, targets: 2, cards: { kill: true, silence: true, blackmail: true, pardon: true, guard: false } });
@@ -430,7 +460,7 @@ describe("Ashworth Hall winning", () => {
     expect(t.room.phase).toBe("reveal");
     expect(t.s.votes[0]).toMatchObject({ out: target, role: "guest", target: true });
     expect(t.s.winner).toBe("murderers");
-    expect(t.s.endReveal).toEqual({ murderers: [m], targets: [target] });
+    expect(t.s.endReveal).toMatchObject({ murderers: [m], targets: [target] });
     expect(t.s.scores[m]).toBe(5);
     t.act("mum", "next", { day: 1 });
     expect(t.room.phase).toBe(RESULTS);

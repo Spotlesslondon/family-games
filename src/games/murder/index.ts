@@ -30,6 +30,8 @@ import {
   POINTS_MURDERER_WIN,
   checkSettings,
   voteTimes,
+  GHOST_GUESS_POINTS,
+  GHOST_LOCK_POINTS,
   defaultSettings,
   type CardKey,
   type MurderMine,
@@ -110,7 +112,16 @@ function winCheck(s: MurderPublic, priv: PrivateMap): MurderPublic {
     if (winner === "murderers" && m) scores[id] = (scores[id] ?? 0) + POINTS_MURDERER_WIN;
     if (winner === "guests" && !m) scores[id] = (scores[id] ?? 0) + POINTS_GUEST_WIN;
   }
-  return { ...s, winner, scores, endReveal: { murderers, targets } };
+  // Ghost points: a point for each right guess of who goes (added as each day settles), and
+  // three for locking in every baddie. Shown only on the final screen; they never touch who won.
+  const ghosts: Record<string, number> = {};
+  for (const d of s.departed) {
+    const g = mineOf(priv, d.id);
+    const lock = g.ghostLock ?? [];
+    const locked = lock.length === murderers.length && lock.every((x) => murderers.includes(x));
+    ghosts[d.id] = (g.ghostPoints ?? 0) + (locked ? GHOST_LOCK_POINTS : 0);
+  }
+  return { ...s, winner, scores, endReveal: { murderers, targets, ghosts } };
 }
 
 function resolveNight(ctx: GameContext, s: MurderPublic, priv: PrivateMap): TurnResult {
@@ -229,8 +240,17 @@ function settle(s: MurderPublic, priv: PrivateMap, rows: PrivateMap | undefined,
     if (target) next.framed += 1;
     if (next.cardHolder === day.out) next = { ...next, cardHolder: null, passing: day.out };
   }
-  next = winCheck({ ...next, votes: [...s.votes.slice(0, -1), settled] }, priv);
-  return accept({ phase: "reveal", phaseEndsAt: null, state: pub(next), ...(rows ? { private: rows } : {}) });
+  // Ghosts who guessed who goes today score a point; the guess is used up either way.
+  const ghostRows: PrivateMap = { ...(rows ?? {}) };
+  for (const d of s.departed) {
+    const g = { ...mineOf(priv, d.id), ...((rows?.[d.id] as unknown as MurderMine) ?? {}) };
+    if (g.ghostGuess?.day !== s.day) continue;
+    const right = !!day.out && !pardoned && g.ghostGuess.player === day.out;
+    ghostRows[d.id] = row({ ...g, ghostGuess: null, ghostPoints: (g.ghostPoints ?? 0) + (right ? GHOST_GUESS_POINTS : 0) });
+  }
+  const after: PrivateMap = { ...priv, ...ghostRows };
+  next = winCheck({ ...next, votes: [...s.votes.slice(0, -1), settled] }, after);
+  return accept({ phase: "reveal", phaseEndsAt: null, state: pub(next), ...(Object.keys(ghostRows).length ? { private: ghostRows } : {}) });
 }
 
 function openVote(s: MurderPublic, showdown: VoteDay["showdown"], now: string): TurnResult {
@@ -351,6 +371,27 @@ export const murder: GameModule = {
           return startNight(s, priv, s.day + 1, ctx.now);
         }
         return noop();
+      }
+
+      case "ghost_guess": {
+        // A Ghost guesses who goes today, before the votes are counted.
+        if ((phase !== "day" && phase !== "vote" && phase !== "election") || payload.day !== s.day) return noop();
+        if (!s.departed.some((d) => d.id === actor)) return reject("ghosts_only");
+        const player = typeof payload.player === "string" ? payload.player : null;
+        if (!player || !s.alive.includes(player)) return reject("bad_choice");
+        return accept({ private: { [actor]: row({ ...mineOf(priv, actor), ghostGuess: { day: s.day, player } }) } });
+      }
+
+      case "ghost_lock": {
+        // Once a game, a Ghost locks in who they think the baddies are. A baddie who is out already knows.
+        if (phase === "roles" || s.winner) return noop();
+        if (!s.departed.some((d) => d.id === actor)) return reject("ghosts_only");
+        const g = mineOf(priv, actor);
+        if (g.role === "murderer") return reject("ghosts_only");
+        if (g.ghostLock?.length) return reject("already_locked");
+        const picks = Array.isArray(payload.players) ? [...new Set(payload.players.filter((x): x is string => typeof x === "string"))] : [];
+        if (picks.length !== s.settings.murderers || picks.some((x) => x === actor || !s.team.includes(x))) return reject("bad_choice");
+        return accept({ private: { [actor]: row({ ...g, ghostLock: picks }) } });
       }
 
       case "move_on": {
