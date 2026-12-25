@@ -443,6 +443,12 @@ describe("Framed stage 1: Got it and night refusals", () => {
   it("uses the brief's presets: 5 to 6 players get Kill, Silence and Guarding; 7 and up get two baddies and the Pardon", () => {
     expect(defaultSettings(6)).toMatchObject({ murderers: 1, targets: 1, cards: { kill: true, silence: true, blackmail: false, pardon: false, guard: true } });
     expect(defaultSettings(8)).toMatchObject({ murderers: 2, targets: 2, cards: { kill: true, silence: true, blackmail: true, pardon: true, guard: false } });
+    expect(defaultSettings(10)).toMatchObject({ murderers: 2, targets: 2 });
+    for (const n of [11, 12]) {
+      expect(defaultSettings(n)).toMatchObject({ murderers: 3, targets: 2, killsEach: 1 });
+      expect(checkSettings(n, defaultSettings(n)).ok).toBe(true);
+      expect(checkSettings(n, defaultSettings(n, true)).ok).toBe(true);
+    }
   });
 });
 

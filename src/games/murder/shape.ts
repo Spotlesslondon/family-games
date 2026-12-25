@@ -331,7 +331,9 @@ export function defaultSettings(n: number, first = false): MurderSettings {
   if (n <= 6) {
     return { theme: "manor", murderers: 1, targets: 1, killsEach: 1, cards: { kill: true, silence: true, blackmail: false, pardon: false, showdown: false, guard: true } };
   }
-  return { theme: "manor", murderers: 2, targets: 2, killsEach: 1, cards: { kill: true, silence: true, blackmail: !first, pardon: !first, showdown: false, guard: false } };
+  // 11 and 12 players: 3 baddies framing 2, which the estimate puts near even (CEO seat, 25 Dec).
+  const murderers = n >= 11 ? 3 : 2;
+  return { theme: "manor", murderers, targets: 2, killsEach: 1, cards: { kill: true, silence: true, blackmail: !first, pardon: !first, showdown: false, guard: false } };
 }
 
 /** The settings as chips: "1 Murderer", "Frames 1", "1 murder", "Silence", "Guarding". */

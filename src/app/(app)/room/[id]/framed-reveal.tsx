@@ -149,7 +149,10 @@ export function VoteReveal({
 
   const tally = new Map<string, number>();
   for (const e of v.entries.slice(0, shown)) tally.set(e.vote, (tally.get(e.vote) ?? 0) + 1);
-  const candidates = [...new Set(v.entries.map((e) => e.vote))];
+  // Every player who was in the vote gets a bar from the start, in seat order, so the empty bars
+  // give nothing away before the count (CEO seat, 25 Dec). A Showdown has just its two.
+  const inVote = new Set([...v.entries.map((e) => e.voter), ...v.entries.map((e) => e.vote)]);
+  const candidates = v.showdown ? [v.showdown.caller, v.showdown.opponent] : s.team.filter((id) => inVote.has(id));
   const most = Math.max(1, ...tally.values());
   const unmasked = t.unmask !== null && now >= t.unmask;
   const myTargets = mine?.role === "murderer" ? mine.targets ?? [] : [];
