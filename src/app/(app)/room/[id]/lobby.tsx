@@ -24,10 +24,10 @@ import { NervePlay, NerveResults, type NerveOptions } from "./nerve-play";
 import { MachinePlay, MachineResults, type MachineOptions } from "./machine-play";
 import { LEVEL_NAMES, type MachineMine, type MachinePublic } from "@/games/machine/shape";
 import { DetectivePlay, DetectiveResults, type DetectiveOptions } from "./detective-play";
-import { MurderPlay, MurderResults, MurderSettingsPanel, type MurderOptions } from "./murder-play";
-import { checkSettings, defaultSettings, type MurderMine, type MurderPublic } from "@/games/murder/shape";
+import { MurderPlay, MurderResults } from "./murder-play";
+import { FramedSetupPanel, useFramedSetup } from "./framed-setup";
+import type { MurderMine, MurderPublic } from "@/games/murder/shape";
 import { themeOf } from "@/games/murder/themes";
-const THEME_TITLE = (k: unknown) => themeOf(k).title;
 import { LEVEL_NAMES as DETECTIVE_LEVEL_NAMES, type DetectiveMine, type DetectivePublic } from "@/games/detective/shape";
 import type { NervePublic } from "@/games/nerve/shape";
 import { QUIZ_TOPICS, type QuizLength, type QuizMine, type QuizPublic, type QuizTopic } from "@/games/quiz/shape";
@@ -116,7 +116,7 @@ export function Lobby() {
   const [mrWhiteOn, setMrWhiteOn] = useState(true);
   const [spoken, setSpoken] = useState(false);
   const [game, setGame] = useState<"mr-white" | "quiz" | "nerve" | "machine" | "detective" | "murder">("mr-white");
-  const [murderPicked, setMurderOpts] = useState<MurderOptions | null>(null);
+  const framed = useFramedSetup(id, seats.length, !!session && game === "murder" && room?.phase === "lobby");
   const [detectiveOpts, setDetectiveOpts] = useState<DetectiveOptions>({ level: 1, length: "short" });
   const [machineOpts, setMachineOpts] = useState<MachineOptions>({ pace: "relaxed", length: "normal", level: 1 });
   const [nerveOpts, setNerveOpts] = useState<NerveOptions>({ pace: "normal", length: "normal", level: "normal" });
@@ -385,8 +385,6 @@ export function Lobby() {
     typeof room.state?.inChargeFrom === "string" &&
     nowMs >= Date.parse(room.state.inChargeFrom as string);
   const here = seats.length; // everyone in the room; anyone away is marked on their avatar
-  const murderOpts = murderPicked ?? defaultSettings(here);
-  const murderCheck = checkSettings(here, murderOpts);
   const people = new Map(seats.map((s) => [s.id, { id: s.id, name: s.name, colour: s.colour, avatar: s.avatar }]));
   const meSeat = seats.find((s) => s.id === session.member.id);
 
@@ -648,7 +646,7 @@ export function Lobby() {
                 ["nerve", "Nerve"],
                 ["machine", "Fix the Machine"],
                 ["detective", "Detective"],
-                ["murder", "Frame"],
+                ["murder", "Framed"],
               ] as const).map(([key, label]) => (
                 <button
                   key={key}
@@ -724,7 +722,7 @@ export function Lobby() {
                 ))}
               </div>
             ) : game === "murder" ? (
-              <MurderSettingsPanel value={murderOpts} onChange={setMurderOpts} players={here} check={murderCheck} />
+              <FramedSetupPanel setup={framed} players={here} />
             ) : game === "detective" ? (
               <div className="card flex flex-col gap-2 p-3" role="group" aria-label="Detective settings">
                 <p className="px-3 text-sm text-muted">Something has gone missing. Each of you holds different evidence. Put it together and name who did it. 2 or more players.</p>
@@ -814,11 +812,11 @@ export function Lobby() {
             )}
             <button
               type="button"
-              disabled={game === "murder" ? !murderCheck.ok : here < (game === "mr-white" ? 3 : 2)}
+              disabled={game === "murder" ? !framed.check.ok : here < (game === "mr-white" ? 3 : 2)}
               onClick={async () => {
                 const out =
                   game === "murder"
-                    ? await act("start_game", { gameId: "murder", options: { ...murderOpts } })
+                    ? await act("start_game", { gameId: "murder", options: framed.options })
                     : game === "detective"
                     ? await act("start_game", { gameId: "detective", options: { ...detectiveOpts } })
                     : game === "machine"
@@ -833,9 +831,9 @@ export function Lobby() {
               className="btn btn-primary h-16 font-display text-2xl font-bold text-ink disabled:bg-surface-2 disabled:text-muted"
             >
               {game === "murder"
-                ? !murderCheck.ok
-                  ? murderCheck.reason
-                  : `Play ${THEME_TITLE(murderOpts.theme)}`
+                ? !framed.check.ok
+                  ? framed.check.reason
+                  : "Start the game"
                 : game === "detective"
                 ? here < 2
                   ? "Detective needs 2 players"

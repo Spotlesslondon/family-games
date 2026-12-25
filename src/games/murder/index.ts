@@ -33,6 +33,9 @@ import {
   GHOST_GUESS_POINTS,
   GHOST_LOCK_POINTS,
   defaultSettings,
+  nightEndMoveOn,
+  pickLies,
+  type Deed,
   type CardKey,
   type MurderMine,
   type MurderPublic,
@@ -121,7 +124,11 @@ function winCheck(s: MurderPublic, priv: PrivateMap): MurderPublic {
     const locked = lock.length === murderers.length && lock.every((x) => murderers.includes(x));
     ghosts[d.id] = (g.ghostPoints ?? 0) + (locked ? GHOST_LOCK_POINTS : 0);
   }
-  return { ...s, winner, scores, endReveal: { murderers, targets, ghosts } };
+  // The replay: what the murderers did each night, and a few of the lines they sent. Read from
+  // their private rows only now that somebody has won.
+  const nights = mineOf(priv, murderers[0]).deeds ?? [];
+  const lies = pickLies(murderers.flatMap((id) => mineOf(priv, id).sent ?? []));
+  return { ...s, winner, scores, endReveal: { murderers, targets, ghosts, nights, lies } };
 }
 
 function resolveNight(ctx: GameContext, s: MurderPublic, priv: PrivateMap): TurnResult {
@@ -158,7 +165,14 @@ function resolveNight(ctx: GameContext, s: MurderPublic, priv: PrivateMap): Turn
       rows[agreed.player] = row({ ...(rows[agreed.player] as unknown as MurderMine), mustVote: agreed.voteFor });
     }
   }
-  next = winCheck({ ...next, morning, nightReady: 0, ready: [], timings: logTime(s, "night", ctx.now), phaseStartedAt: ctx.now }, priv);
+  const deed: Deed = agreed
+    ? { day: s.day, action: agreed.action as Deed["action"], player: agreed.player, voteFor: agreed.voteFor ?? null, guarded: !!morning.guarded }
+    : { day: s.day, action: "undecided", player: null };
+  for (const id of s.team) {
+    const m = rows[id] as unknown as MurderMine;
+    if (m.role === "murderer") rows[id] = row({ ...m, deeds: [...(m.deeds ?? []), deed] });
+  }
+  next = winCheck({ ...next, morning, nightReady: 0, ready: [], timings: logTime(s, "night", ctx.now), phaseStartedAt: ctx.now }, { ...priv, ...rows });
   return accept({ phase: next.winner ? "reveal" : "day", phaseEndsAt: null, state: pub(next), private: rows });
 }
 
@@ -281,13 +295,30 @@ function settleElection(ctx: GameContext, s: MurderPublic, priv: PrivateMap): Tu
   return accept({ phase: "day", phaseEndsAt: null, state: pub({ ...s, election: null, electionDone: true, cardHolder: holder, ready: [] }), private: rows });
 }
 
+/** Deal the roles: who the murderers are, and who they must frame. */
+function deal(ctx: GameContext, s: MurderPublic): TurnResult {
+  const { team, settings } = s;
+  const order = shuffle([...team], ctx.rng);
+  const murderers = order.slice(0, settings.murderers);
+  const guests = order.slice(settings.murderers);
+  const targets = shuffle([...guests], ctx.rng).slice(0, settings.targets);
+  const rows: PrivateMap = {};
+  for (const id of team) {
+    rows[id] = murderers.includes(id)
+      ? row({ role: "murderer", partners: murderers.filter((x) => x !== id), targets, pick: null, partnerPicks: {} })
+      : row({ role: "guest", pick: null });
+  }
+  return accept({ phase: "roles", phaseEndsAt: null, state: pub(s), private: rows });
+}
+
 export const murder: GameModule = {
   id: MURDER,
   name: "Murder at Ashworth Hall",
   minPlayers: MIN_PLAYERS,
   maxPlayers: MAX_PLAYERS,
   phases: {
-    roles: { waitsFor: "host" },
+    howto: { waitsFor: "host" },
+    roles: { waitsFor: "all" },
     night: { waitsFor: "all" },
     day: { waitsFor: "host" },
     election: { waitsFor: "all" },
@@ -302,16 +333,6 @@ export const murder: GameModule = {
     const check = checkSettings(n, settings);
     if (!check.ok) return reject(n < MIN_PLAYERS ? "too_few_players" : n > MAX_PLAYERS ? "too_many_players" : "bad_settings");
     const team = ctx.players.map((p) => p.id);
-    const order = shuffle([...team], ctx.rng);
-    const murderers = order.slice(0, settings.murderers);
-    const guests = order.slice(settings.murderers);
-    const targets = shuffle([...guests], ctx.rng).slice(0, settings.targets);
-    const rows: PrivateMap = {};
-    for (const id of team) {
-      rows[id] = murderers.includes(id)
-        ? row({ role: "murderer", partners: murderers.filter((x) => x !== id), targets, pick: null, partnerPicks: {} })
-        : row({ role: "guest", pick: null });
-    }
     const s: MurderPublic = {
       settings,
       team,
@@ -340,7 +361,10 @@ export const murder: GameModule = {
       scores: Object.fromEntries(team.map((id) => [id, 0])),
       finished: false,
     };
-    return accept({ phase: "roles", phaseEndsAt: null, state: pub(s), private: rows });
+    // How to play first, on every phone. Roles are dealt when the host says so, so until then every
+    // private row is empty (and an old role from the last game is wiped).
+    if (options?.howTo === true) return accept({ phase: "howto", phaseEndsAt: null, state: pub(s), private: Object.fromEntries(team.map((id) => [id, {}])) });
+    return deal(ctx, s);
   },
 
   reduce(ctx, action) {
@@ -354,6 +378,12 @@ export const murder: GameModule = {
     const guestCards = s.settings.cards.pardon || s.settings.cards.showdown;
 
     switch (action.type) {
+      case "deal": {
+        if (!isHost) return reject("host_only");
+        if (phase !== "howto") return noop();
+        return deal(ctx, s);
+      }
+
       case "next": {
         if (!isHost) return reject("host_only");
         if (payload.day !== s.day) return noop();
@@ -366,7 +396,7 @@ export const murder: GameModule = {
           return openVote(s, null, ctx.now);
         }
         if (phase === "reveal") {
-          if (s.winner) return accept({ state: pub({ ...s, finished: true }) });
+          if (s.winner) return accept({ state: pub({ ...s, finished: true, endedAt: ctx.now }) });
           if (s.passing) return reject("waiting_for_pass");
           return startNight(s, priv, s.day + 1, ctx.now);
         }
@@ -398,11 +428,17 @@ export const murder: GameModule = {
         // Any phone moves the game on once the unmasking has had its moment: no Next button.
         if (phase !== "reveal" || payload.day !== s.day) return noop();
         if (!s.team.includes(actor)) return reject("not_playing");
+        // A night can end the game: then the morning news is the last moment, not a vote.
+        const nightEnd = nightEndMoveOn(s);
+        if (nightEnd !== null) {
+          if (Date.parse(ctx.now) < nightEnd - 1000) return reject("too_soon");
+          return accept({ state: pub({ ...s, finished: true, endedAt: ctx.now }) });
+        }
         const v = s.votes[s.votes.length - 1];
         const t = v ? voteTimes(v) : null;
         // A little early is allowed: phone clocks are lined up to the server's, not exactly.
         if (!t || t.moveOn === null || Date.parse(ctx.now) < t.moveOn - 1000) return reject("too_soon");
-        if (s.winner) return s.finished ? noop() : accept({ state: pub({ ...s, finished: true }) });
+        if (s.winner) return s.finished ? noop() : accept({ state: pub({ ...s, finished: true, endedAt: ctx.now }) });
         if (s.passing) return reject("waiting_for_pass");
         return startNight(s, priv, s.day + 1, ctx.now);
       }

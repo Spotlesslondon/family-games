@@ -59,7 +59,7 @@ export function morningOn(s: MurderPublic, phase: string, now: number): boolean 
   return now < Date.parse(s.phaseStartedAt) + MORNING_MS;
 }
 
-export function MorningNews({ s, me, w, people, now }: { s: MurderPublic; me: string; w: ThemeWords; people: Map<string, Person>; now: number }) {
+export function MorningNews({ s, me, w, people, now, last = false }: { s: MurderPublic; me: string; w: ThemeWords; people: Map<string, Person>; now: number; last?: boolean }) {
   const m = s.morning!;
   const start = Date.parse(s.phaseStartedAt!);
   const name = (id: string) => (id === me ? "You" : people.get(id)?.name ?? "Someone");
@@ -107,7 +107,7 @@ export function MorningNews({ s, me, w, people, now }: { s: MurderPublic; me: st
         {lines}
       </div>
       <div className="mt-auto flex w-full flex-col gap-2">
-        <p className="text-center font-bold">Day {s.day} starts in a moment</p>
+        <p className="text-center font-bold">{last ? "The game is over" : `Day ${s.day} starts in a moment`}</p>
         <div className="h-4 w-full overflow-hidden rounded-full border-[3px] border-ink bg-surface">
           <div className="h-full bg-[#FFD23F]" style={{ width: `${left * 100}%` }} />
         </div>

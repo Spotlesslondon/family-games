@@ -7,8 +7,8 @@
 // with the words taken out (framed-night.test.tsx).
 
 import { useEffect, useRef, useState } from "react";
-import { MAX_MESSAGES_PER_NIGHT, QUICK_LINES, type MurderMine, type MurderPublic, type NightPick, type Whisper } from "@/games/murder/shape";
-import { cap, themeOf, type ThemeWords } from "@/games/murder/themes";
+import { MAX_MESSAGES_PER_NIGHT, QUICK_LINES, lineWords, type MurderMine, type MurderPublic, type NightPick, type Whisper } from "@/games/murder/shape";
+import { cap, themeOf, type ThemeKey, type ThemeWords } from "@/games/murder/themes";
 import { Avatar, type Person } from "./mr-white-play";
 
 const PAPER = "#FFF1CF";
@@ -265,7 +265,7 @@ function NightGrid({ ids, people, me, mine, s, onPick, picked }: { ids: string[]
   );
 }
 
-const lineText = (wh: Whisper, name: (id: string) => string) => QUICK_LINES[wh.line]?.text.replace("{about}", wh.about ? name(wh.about) : "someone") ?? "";
+const lineText = (wh: Whisper, name: (id: string) => string, theme: ThemeKey) => lineWords(wh.line, theme, wh.about ? name(wh.about) : "someone");
 
 function MessageSheet({ s, mine, me, people, name, go, onClose }: { s: MurderPublic; mine: MurderMine | null; me: string; people: Map<string, Person>; name: (id: string) => string; go: Go; onClose: () => void }) {
   const [to, setTo] = useState<string | null>(null);
@@ -278,7 +278,7 @@ function MessageSheet({ s, mine, me, people, name, go, onClose }: { s: MurderPub
   const tile = (on: boolean) => ({ background: on ? YELLOW : NIGHT_CARD, color: on ? INK : PAPER, borderColor: PAPER });
   async function send() {
     if (!ready) return;
-    const text = lineText({ day: s.day, from: me, to: to!, line: line!, about: needsAbout ? about : null }, name);
+    const text = lineText({ day: s.day, from: me, to: to!, line: line!, about: needsAbout ? about : null }, name, s.settings.theme);
     const out = (await go("whisper", { day: s.day, to, line, about: needsAbout ? about : null })) as { ok?: boolean } | null;
     if (!out || out.ok !== false) setSentNote(`Sent to ${name(to!)}: "${text}"`);
     setLine(null);
@@ -306,7 +306,7 @@ function MessageSheet({ s, mine, me, people, name, go, onClose }: { s: MurderPub
         <div className="mt-3 flex flex-col gap-2">
           {QUICK_LINES.map((l, i) => (
             <button key={i} type="button" aria-pressed={line === i} onClick={() => (setLine(i), setAbout(null))} className="min-h-12 rounded-[6px] border-[3px] px-3 text-left font-bold" style={tile(line === i)}>
-              {l.text.replace("{about}", "...")}
+              {lineWords(i, s.settings.theme, "...")}
             </button>
           ))}
         </div>
@@ -326,7 +326,7 @@ function MessageSheet({ s, mine, me, people, name, go, onClose }: { s: MurderPub
       )}
       {to && line !== null && (
         <button type="button" disabled={!ready} onClick={send} className="mt-4 h-[62px] w-full rounded-[6px] border-4 border-ink font-display text-xl text-ink disabled:opacity-60" style={{ background: YELLOW, boxShadow: `5px 5px 0 ${PAPER}` }}>
-          {ready ? `Send: "${lineText({ day: s.day, from: me, to, line, about: needsAbout ? about : null }, name)}"` : "Pick who it's about"}
+          {ready ? `Send: "${lineText({ day: s.day, from: me, to, line, about: needsAbout ? about : null }, name, s.settings.theme)}"` : "Pick who it's about"}
         </button>
       )}
       {(mine?.inbox ?? []).filter((x) => x.day === s.day).length > 0 && (
@@ -336,7 +336,7 @@ function MessageSheet({ s, mine, me, people, name, go, onClose }: { s: MurderPub
             .filter((x) => x.day === s.day)
             .map((x, i) => (
               <p key={i}>
-                <strong>{name(x.from)}</strong>: {lineText(x, name)}
+                <strong>{name(x.from)}</strong>: {lineText(x, name, s.settings.theme)}
               </p>
             ))}
         </div>

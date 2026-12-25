@@ -3,7 +3,7 @@
 // Rules are in claude/ashworth-hall-rebuild-v0.md. Copy is a tech lead draft
 // for the CEO seat to rewrite.
 
-import type { ThemeKey } from "./themes";
+import { art, cap, themeOf, type ThemeKey } from "./themes";
 
 export const MIN_PLAYERS = 5;
 export const MAX_PLAYERS = 12;
@@ -25,10 +25,13 @@ export const QUICK_LINES: { text: string; about: boolean }[] = [
   { text: "Don't believe {about}.", about: true },
   { text: "Vote with me tomorrow.", about: false },
   { text: "Back me up tomorrow.", about: false },
-  { text: "I'm a Guest. Honest.", about: false },
+  { text: "I'm {good}. Honest.", about: false },
   { text: "Who do you think it is?", about: false },
   { text: "Shh. Act normal.", about: false },
 ];
+/** A ready-made line in the theme's words: "I'm an Apprentice. Honest." */
+export const lineWords = (line: number, theme: ThemeKey, about: string) =>
+  (QUICK_LINES[line]?.text ?? "").replace("{about}", about).replace("{good}", art(cap(themeOf(theme).good)));
 export const MAX_MESSAGES_PER_NIGHT = 10;
 
 export interface Whisper {
@@ -112,6 +115,105 @@ export function voteTimes(v: VoteDay): VoteTimes | null {
   return { counted, voteAt, spotlight, unmask, moveOn: unmask + UNMASK_HOLD_MS };
 }
 
+/** What the murderers did on one night. Kept in their own private rows until the game is over. */
+export interface Deed {
+  day: number;
+  action: "kill" | "silence" | "blackmail" | "nothing" | "undecided";
+  player: string | null;
+  voteFor?: string | null;
+  /** A kill the guards stopped. */
+  guarded?: boolean;
+}
+
+/** The end, once. Built when somebody wins; before that nothing here exists in public state. */
+export interface EndReveal {
+  murderers: string[];
+  targets: string[];
+  ghosts?: Record<string, number>;
+  nights?: Deed[];
+  /** A few of the murderers' night messages, so their lies get their laugh. Guests' messages stay private. */
+  lies?: Whisper[];
+}
+
+export const LIES_PER_NIGHT = 2;
+/** Which lines make the best lies, best first: "I'm a Guest. Honest.", "I trust you.", "Shh. Act normal." */
+const LIE_ORDER = [7, 0, 9, 2, 4, 3, 1, 5, 6, 8];
+
+export function pickLies(sent: Whisper[]): Whisper[] {
+  const nights = [...new Set(sent.map((w) => w.day))].sort((a, b) => a - b);
+  return nights.flatMap((day) =>
+    sent
+      .filter((w) => w.day === day)
+      .sort((a, b) => LIE_ORDER.indexOf(a.line) - LIE_ORDER.indexOf(b.line))
+      .slice(0, LIES_PER_NIGHT)
+  );
+}
+
+export type AwardKey = "liar" | "eye" | "framed" | "ghost";
+export interface Award {
+  key: AwardKey;
+  title: string;
+  ids: string[];
+  why: string;
+}
+
+/** Awards for the final screen, and nobody last. An award nobody earned is left out. */
+export function awardsOf(s: MurderPublic): Award[] {
+  const end = s.endReveal;
+  if (!end) return [];
+  const w = themeOf(s.settings.theme);
+  const bad = (id: string) => end.murderers.includes(id);
+  const best = (ids: string[], score: (id: string) => number, least: number) => {
+    const top = Math.max(-Infinity, ...ids.map(score));
+    return top < least ? [] : ids.filter((id) => score(id) === top);
+  };
+  const entries = s.votes.flatMap((v) => v.entries.map((e) => ({ ...e, day: v.day })));
+  const against = (id: string) => entries.filter((e) => e.vote === id).length;
+  // A forced vote says nothing about the voter's eye.
+  const forced = (e: { voter: string; vote: string; day: number }) =>
+    (end.nights ?? []).some((d) => d.day === e.day && d.action === "blackmail" && d.player === e.voter && d.voteFor === e.vote);
+  const own = entries.filter((e) => !forced(e));
+  const right = (id: string) => own.filter((e) => e.voter === id && bad(e.vote)).length;
+  const cast = (id: string) => own.filter((e) => e.voter === id).length;
+  const lasted = (id: string) => s.departed.find((d) => d.id === id)?.day ?? Infinity;
+  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  const out: Award[] = [];
+
+  // Best liar: the murderer who lasted longest, then the one with fewest votes against them.
+  const longest = Math.max(...end.murderers.map(lasted));
+  const liars = end.murderers.filter((id) => lasted(id) === longest);
+  const liar = best(liars, (id) => -against(id), -Infinity);
+  if (liar.length) out.push({ key: "liar", title: "Best liar", ids: liar, why: longest === Infinity ? "Never caught" : `Lasted to day ${longest}` });
+
+  // Sharpest eye: most votes for a murderer; level players are split by who wasted fewest votes.
+  const goods = s.team.filter((id) => !bad(id));
+  const sharp = best(goods, right, 1);
+  const eye = best(sharp, (id) => right(id) / cast(id), 0);
+  if (eye.length) out.push({ key: "eye", title: "Sharpest eye", ids: eye, why: `${plural(right(eye[0]), "vote")} for ${s.settings.murderers === 1 ? `the ${cap(w.bad)}` : right(eye[0]) === 1 ? `a ${cap(w.bad)}` : cap(w.bads)}` });
+
+  const framed = best(goods, against, 1);
+  if (framed.length) out.push({ key: "framed", title: "Most framed", ids: framed, why: `${plural(against(framed[0]), "vote")}, and innocent` });
+
+  const g = end.ghosts ?? {};
+  const ghost = best(Object.keys(g), (id) => g[id], 1);
+  if (ghost.length) out.push({ key: "ghost", title: "Best ghost", ids: ghost, why: plural(g[ghost[0]], "point") });
+  return out;
+}
+
+/** The end screen is timed from the server, so the cards turn over on every phone together. */
+export const END_FIRST_FLIP_MS = 900;
+export const END_FLIP_MS = 450;
+/** The order the cards turn over: guests first, murderers last. Seats in the grid never move. */
+export const flipOrder = (s: MurderPublic) => {
+  const bad = s.endReveal?.murderers ?? [];
+  return [...s.team.filter((id) => !bad.includes(id)), ...s.team.filter((id) => bad.includes(id))];
+};
+export const endFlipAt = (endedAt: string, i: number) => Date.parse(endedAt) + END_FIRST_FLIP_MS + i * END_FLIP_MS;
+
+/** When the news of a night that ended the game has played, and phones may move on to the end. */
+export const nightEndMoveOn = (s: MurderPublic): number | null =>
+  s.winner && s.morning && s.phaseStartedAt && s.votes[s.votes.length - 1]?.day !== s.day ? Date.parse(s.phaseStartedAt) + MORNING_MS : null;
+
 export interface Departure {
   id: string;
   how: "killed" | "sent_away";
@@ -149,7 +251,9 @@ export interface MurderPublic {
   framed: number;
   winner: "murderers" | "guests" | null;
   /** Revealed at the end: who the murderers were and who they had to frame. */
-  endReveal: { murderers: string[]; targets: string[]; ghosts?: Record<string, number> } | null;
+  endReveal: EndReveal | null;
+  /** Server time the final screen opened. */
+  endedAt?: string | null;
   scores: Record<string, number>;
   finished: boolean;
 }
@@ -161,6 +265,8 @@ export interface MurderMine {
   targets?: string[];
   pick?: NightPick | null;
   partnerPicks?: Record<string, NightPick | null>;
+  /** What the murderers have done so far, for the replay at the end. Nothing they do not already know. */
+  deeds?: Deed[];
   /** Guests only, while blackmailed: the vote they must cast today. */
   mustVote?: string | null;
   /** Private until everyone has voted. */
@@ -176,27 +282,68 @@ export interface MurderMine {
   sent?: Whisper[];
 }
 
-/** Plain rules check for the host's settings. Blocks what cannot work, warns on what is lopsided. */
-export function checkSettings(n: number, s: MurderSettings): { ok: boolean; reason?: string; warning?: string } {
+/** Can this setting be played and won? Blocks what cannot work, with the reason in the theme's words. */
+export function checkSettings(n: number, s: MurderSettings): { ok: boolean; reason?: string } {
+  const w = themeOf(s.theme);
   if (n < MIN_PLAYERS) return { ok: false, reason: `Needs ${MIN_PLAYERS} players` };
   if (n > MAX_PLAYERS) return { ok: false, reason: `Up to ${MAX_PLAYERS} players` };
-  if (s.murderers < 1) return { ok: false, reason: "Needs at least 1 murderer" };
-  if (s.targets < 1) return { ok: false, reason: "Needs at least 1 target" };
+  if (s.murderers < 1) return { ok: false, reason: `Needs at least 1 ${cap(w.bad)}` };
+  if (s.targets < 1) return { ok: false, reason: "Needs at least 1 to frame" };
   const guests = n - s.murderers;
-  if (guests <= s.murderers) return { ok: false, reason: "Too many murderers for this many players" };
-  if (s.targets > guests - 1) return { ok: false, reason: "Too many targets for this many guests" };
-  // Warnings from the 22 Nov simulation: lopsided settings, still playable.
-  if (s.targets > 2 * s.murderers) return { ok: true, warning: "Very hard for the murderers" };
-  if (s.murderers * 3 > n) return { ok: true, warning: "Very hard for the guests" };
+  if (guests <= s.murderers) return { ok: false, reason: `Too many ${cap(w.bads)} for ${n} players` };
+  if (s.targets > guests - 1) return { ok: false, reason: `Too many to frame for ${n} players` };
   return { ok: true };
+}
+
+/**
+ * How lopsided a setting is, for the seesaw: 0 is even, above 0 suits the murderers, below 0 the
+ * guests. A straight-line fit (in log odds) through the 22 Nov simulation's results for patient
+ * murderers (claude/ashworth-hall-rebuild-v0.md: 6 players 1 and 1, 62%; 8 with 2 and 2, 52%; 9 with
+ * 2 and 2, 41%; 12 with 3 and 3, 24%; 9 with 1 and 4, 3%), plus its results for Blackmail, no kills
+ * and a kill every night. An ESTIMATE from computer players: to be tuned from logged games. Silence,
+ * guarding and the guests' cards moved the simulation little or were never measured, so they do not tilt it.
+ */
+export function balanceOf(n: number, s: MurderSettings): number {
+  let x = 2.6 - 0.44 * n + 1.39 * s.murderers - 0.86 * s.targets;
+  if (s.cards.blackmail) x += 0.32;
+  if (!s.cards.kill || s.killsEach < 1) x -= 0.61;
+  else x += Math.min(0.9, 0.45 * (s.killsEach - 1));
+  // Far outside what was simulated the line cannot be trusted; these two were already called very hard.
+  if (s.targets > 2 * s.murderers) x = Math.min(x, -2.5);
+  else if (s.murderers * 3 > n) x = Math.max(x, 2.5);
+  return Math.max(-3, Math.min(3, x));
+}
+
+export function balanceLabel(x: number, theme: ThemeKey): string {
+  const w = themeOf(theme);
+  if (x <= -2) return `Very hard for the ${cap(w.bads)}`;
+  if (x < -1) return `Hard for the ${cap(w.bads)}`;
+  if (x <= 1) return "Fair fight";
+  if (x < 2) return `Hard for the ${cap(w.goods)}`;
+  return `Very hard for the ${cap(w.goods)}`;
 }
 
 /** Quick start presets by players in the room (CEO seat, claude/framed-ux-brief-v1.md). 5 to 6:
  * 1 baddie, frames 1, Kill and Silence, Guarding on. 7 and up: 2 baddies, frame 2, Kill,
- * Silence and Blackmail, the Pardon. To be tuned from logged results. */
-export function defaultSettings(n: number): MurderSettings {
+ * Silence and Blackmail, the Pardon. A family's first game is Kill and Silence only, with no guest
+ * card, at any size. To be tuned from logged results. */
+export function defaultSettings(n: number, first = false): MurderSettings {
   if (n <= 6) {
     return { theme: "manor", murderers: 1, targets: 1, killsEach: 1, cards: { kill: true, silence: true, blackmail: false, pardon: false, showdown: false, guard: true } };
   }
-  return { theme: "manor", murderers: 2, targets: 2, killsEach: 1, cards: { kill: true, silence: true, blackmail: true, pardon: true, showdown: false, guard: false } };
+  return { theme: "manor", murderers: 2, targets: 2, killsEach: 1, cards: { kill: true, silence: true, blackmail: !first, pardon: !first, showdown: false, guard: false } };
+}
+
+/** The settings as chips: "1 Murderer", "Frames 1", "1 murder", "Silence", "Guarding". */
+export function settingChips(s: MurderSettings): string[] {
+  const w = themeOf(s.theme);
+  const many = s.murderers > 1;
+  const out = [`${s.murderers} ${cap(many ? w.bads : w.bad)}`, `${many ? "Frame" : "Frames"} ${s.targets}`];
+  if (s.cards.kill && s.killsEach > 0) out.push(`${s.killsEach} ${s.killsEach === 1 ? w.killOne : w.killMany}${many ? " each" : ""}`);
+  if (s.cards.silence) out.push(w.silence);
+  if (s.cards.blackmail) out.push(w.blackmail);
+  if (s.cards.guard) out.push(w.guardChip);
+  if (s.cards.pardon) out.push(w.pardon);
+  if (s.cards.showdown) out.push(w.showdown);
+  return out;
 }

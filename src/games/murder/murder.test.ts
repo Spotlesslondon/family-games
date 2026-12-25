@@ -83,11 +83,10 @@ class Table {
 }
 
 describe("Ashworth Hall settings", () => {
-  it("blocks settings that cannot work and warns on lopsided ones", () => {
+  it("blocks settings that cannot work", () => {
     expect(checkSettings(4, defaultSettings(4)).ok).toBe(false);
     expect(checkSettings(5, { ...defaultSettings(5), murderers: 3 }).ok).toBe(false);
     expect(checkSettings(6, { ...defaultSettings(6), targets: 5 }).ok).toBe(false);
-    expect(checkSettings(9, { ...defaultSettings(9), murderers: 1, targets: 4 })).toMatchObject({ ok: true, warning: "Very hard for the murderers" });
     expect(checkSettings(8, defaultSettings(8))).toEqual({ ok: true });
     const t = new Table(make(5));
     expect(t.act("mum", "start_game", { gameId: MURDER, options: { murderers: 3 } }).ok).toBe(false);

@@ -359,3 +359,31 @@ html[data-frame-night] .bg-ground h1.text-ink {
     opacity: 1;
   }
 }
+
+/* Framed set-up and the end. */
+.framed-seesaw {
+  transition: transform 0.5s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.framed-bob {
+  animation: framed-bob 1.1s ease-in-out infinite alternate;
+}
+@keyframes framed-bob {
+  from {
+    transform: translateY(0) rotate(-3deg);
+  }
+  to {
+    transform: translateY(-4px) rotate(3deg);
+  }
+}
+/* The baddies' cards glow at the end: the ring stays, so it reads with motion off too. */
+.framed-glow-red {
+  box-shadow: 0 0 0 4px #ff5c93;
+}
+@media (prefers-reduced-motion: reduce) {
+  .framed-seesaw {
+    transition: none;
+  }
+  .framed-bob {
+    animation: none;
+  }
+}

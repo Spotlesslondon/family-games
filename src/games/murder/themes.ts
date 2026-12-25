@@ -11,6 +11,15 @@ export interface ThemeWords {
   label: string;
   title: string;
   tagline: string;
+  /** Under the theme cards at set-up. */
+  setting: string;
+  /** "1 murder", "2 murders": the kill as a thing you have some of. */
+  killOne: string;
+  killMany: string;
+  /** Guarding as a chip at set-up. */
+  guardChip: string;
+  /** The end replay: "The Murderers" + "murdered Rook". */
+  did: { kill: (who: string) => string; silence: (who: string) => string; blackmail: (who: string, voteFor: string) => string };
   bad: string;
   bads: string;
   good: string;
@@ -53,6 +62,11 @@ export const THEMES: Record<ThemeKey, ThemeWords> = {
     label: "Murder mystery",
     title: "Murder at Ashworth Hall",
     tagline: "Commit the murder. Frame a friend.",
+    setting: "A dinner party at Ashworth Hall",
+    killOne: "murder",
+    killMany: "murders",
+    guardChip: "Guarding",
+    did: { kill: (x) => `murdered ${x}`, silence: (x) => `silenced ${x}`, blackmail: (x, v) => `blackmailed ${x} to vote for ${v}` },
     bad: "murderer",
     bads: "murderers",
     good: "guest",
@@ -85,6 +99,11 @@ export const THEMES: Record<ThemeKey, ThemeWords> = {
     label: "Wizards",
     title: "Dark Magic at Hollow Spire",
     tagline: "Cast the curse. Frame an apprentice.",
+    setting: "A school for young wizards",
+    killOne: "stone spell",
+    killMany: "stone spells",
+    guardChip: "Protect",
+    did: { kill: (x) => `turned ${x} to stone`, silence: (x) => `put a hush spell on ${x}`, blackmail: (x, v) => `put a mind spell on ${x} to vote for ${v}` },
     bad: "dark wizard",
     bads: "dark wizards",
     good: "apprentice",
@@ -116,6 +135,11 @@ export const THEMES: Record<ThemeKey, ThemeWords> = {
     label: "FBI",
     title: "Mole Hunt",
     tagline: "Leak the files. Frame an agent.",
+    setting: "An FBI field office",
+    killOne: "suspension",
+    killMany: "suspensions",
+    guardChip: "Cover",
+    did: { kill: (x) => `got ${x} suspended`, silence: (x) => `put ${x} on radio silence`, blackmail: (x, v) => `leaned on ${x} to vote for ${v}` },
     bad: "mole",
     bads: "moles",
     good: "agent",
@@ -147,6 +171,11 @@ export const THEMES: Record<ThemeKey, ThemeWords> = {
     label: "Warriors",
     title: "Traitors of the Clan",
     tagline: "Strike in the dark. Frame a warrior.",
+    setting: "A warrior camp in the hills",
+    killOne: "capture",
+    killMany: "captures",
+    guardChip: "Defend",
+    did: { kill: (x) => `captured ${x}`, silence: (x) => `made ${x} take a vow of silence`, blackmail: (x, v) => `bribed ${x} to vote for ${v}` },
     bad: "turncoat",
     bads: "turncoats",
     good: "warrior",

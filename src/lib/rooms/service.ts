@@ -104,8 +104,13 @@ export async function act(accessToken: string, roomId: string, type: string, pay
  * before the reveal, a Mr White vote, and any free text a player typed (clue
  * text is already in the room's state, chat is stored once in its own table).
  */
-const REDACT: Record<string, string[]> = { call: ["call"], bank: ["claim"], vote: ["*"], clue: ["text"], say: ["*"] };
-function loggedPayload(type: string, payload: Record<string, unknown> | undefined): Record<string, unknown> {
+const REDACT: Record<string, string[]> = {
+  call: ["call"], bank: ["claim"], vote: ["*"], clue: ["text"], say: ["*"],
+  // Framed: a murderer's night choice, private messages, and a Ghost's guess would give roles away
+  // to the host, who can read the night's log while the game is still on.
+  night_pick: ["*"], whisper: ["*"], elect: ["*"], ghost_guess: ["*"], ghost_lock: ["*"],
+};
+export function loggedPayload(type: string, payload: Record<string, unknown> | undefined): Record<string, unknown> {
   if (!payload) return {};
   const drop = REDACT[type];
   if (!drop) return payload;

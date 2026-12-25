@@ -8,12 +8,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { message } from "@/lib/client/session";
-import { GHOST_LOCK_POINTS, GUARDS_TO_SAVE, MORNING_MS, QUICK_LINES, voteTimes, type Whisper, type MurderMine, type MurderPublic, type MurderSettings, type VoteDay } from "@/games/murder/shape";
-import { THEMES, art, cap, themeOf, type ThemeKey, type ThemeWords } from "@/games/murder/themes";
+import { GHOST_LOCK_POINTS, MORNING_MS, lineWords, nightEndMoveOn, voteTimes, type Whisper, type MurderMine, type MurderPublic, type MurderSettings, type VoteDay } from "@/games/murder/shape";
+import { art, themeOf, type ThemeKey, type ThemeWords } from "@/games/murder/themes";
 import { Avatar, type Person } from "./mr-white-play";
 import { Emblem, useThemeBackdrop } from "./frame-art";
 import { NightScreen, RoleCard } from "./framed-night";
 import { MorningNews, VoteReveal, morningOn, useServerNow } from "./framed-reveal";
+import { HowToPlay } from "./framed-setup";
+import { FramedEnd } from "./framed-end";
 
 type Act = (type: string, payload?: Record<string, unknown>) => Promise<{ ok?: boolean; reason?: string } | null>;
 
@@ -21,8 +23,6 @@ const primary = "btn btn-primary h-16 w-full font-display text-2xl font-bold tex
 const secondary = "btn btn-secondary h-14 w-full font-display text-xl disabled:opacity-60";
 const smallBase = "h-11 rounded-2xl border-2 border-ink px-4 font-bold disabled:opacity-60";
 const small = `${smallBase} bg-surface`;
-
-export type MurderOptions = MurderSettings;
 
 function useAct(act: Act) {
   const [error, setError] = useState<string | null>(null);
@@ -154,10 +154,10 @@ function ReadyBar({ s, me, label, go, busy, waitingNote }: { s: MurderPublic; me
   );
 }
 
-const lineText = (w: Whisper, name: (id: string) => string) => QUICK_LINES[w.line]?.text.replace("{about}", w.about ? name(w.about) : "someone") ?? "";
+const lineText = (w: Whisper, name: (id: string) => string, theme: ThemeKey) => lineWords(w.line, theme, w.about ? name(w.about) : "someone");
 
 /** Last night's messages, readable by day. */
-function MessageLog({ mine, name }: { mine: MurderMine | null; name: (id: string) => string }) {
+function MessageLog({ mine, name, theme }: { mine: MurderMine | null; name: (id: string) => string; theme: ThemeKey }) {
   const [open, setOpen] = useState(false);
   const inbox = [...(mine?.inbox ?? [])].reverse();
   const sent = [...(mine?.sent ?? [])].reverse();
@@ -172,12 +172,12 @@ function MessageLog({ mine, name }: { mine: MurderMine | null; name: (id: string
         <>
           {inbox.map((w, i) => (
             <p key={`i${i}`}>
-              Night {w.day}, <strong>{name(w.from)}</strong> to you: {lineText(w, name)}
+              Night {w.day}, <strong>{name(w.from)}</strong> to you: {lineText(w, name, theme)}
             </p>
           ))}
           {sent.map((w, i) => (
             <p key={`s${i}`} className="text-muted">
-              Night {w.day}, you to <strong>{name(w.to)}</strong>: {lineText(w, name)}
+              Night {w.day}, you to <strong>{name(w.to)}</strong>: {lineText(w, name, theme)}
             </p>
           ))}
         </>
@@ -291,6 +291,10 @@ export function MurderPlay({
       <p className="text-center text-muted">Waiting for {name(s.passing)} to hand on the card.</p>
     ) : null;
 
+  if (phase === "howto") {
+    return <HowToPlay s={s} isHost={isHost} host={people.get(hostId)} busy={busy} onDeal={() => go("deal")} errorLine={errorLine} />;
+  }
+
   if (phase === "roles") {
     const gotIt = (s.ready ?? []).includes(me);
     return (
@@ -357,7 +361,7 @@ export function MurderPlay({
         <div className="flex justify-end">
           <RoleCard mine={mine} s={s} people={people} me={me} variant="corner" />
         </div>
-        <MessageLog mine={mine} name={name} />
+        <MessageLog mine={mine} name={name} theme={w.key} />
         {passing}
         {phase === "election" && e ? (
           <div className="card flex flex-col gap-3 px-4 py-4">
@@ -497,9 +501,11 @@ function Reveal({
 }) {
   const v = s.votes[s.votes.length - 1];
   const t = v && v.day === s.day ? voteTimes(v) : null;
-  const moveOn = t?.moveOn ?? null;
+  // A night can end the game: then the morning news plays, and the end follows.
+  const nightEnd = nightEndMoveOn(s);
+  const moveOn = nightEnd ?? t?.moveOn ?? null;
   // Tick until the moment the game moves on (or, while a Pardon is pending, until it is decided).
-  const now = useServerNow(t ? (moveOn === null ? null : moveOn + 1500) : 0);
+  const now = useServerNow(t || nightEnd !== null ? (moveOn === null ? null : moveOn + 1500) : 0);
   const holder = s.cardHolder === me && s.alive.includes(me);
   const sent = useRef<string | null>(null);
   const dueKey = `${s.day}:${v?.settledAt ?? ""}`;
@@ -512,6 +518,8 @@ function Reveal({
     void go("move_on", { day: s.day });
   }, [due, phase, dueKey, go, s.day, s.passing, s.winner]);
   const [menu, setMenu] = useState(false);
+
+  if (nightEnd !== null) return <MorningNews s={s} me={me} w={w} people={people} now={now} last />;
 
   if (!v || !t) {
     return (
@@ -551,7 +559,7 @@ function Reveal({
         <RoleCard mine={mine} s={s} people={people} me={me} variant="corner" />
       </div>
       <VoteReveal s={s} v={v} phase={phase} me={me} mine={mine} w={w} people={people} now={now} pardonChoice={pardonChoice} />
-      {done && s.winner && <p className="text-center font-display text-2xl">The game is over. The final scores are next.</p>}
+      {done && s.winner && <p className="text-center font-display text-2xl">The game is over. Every card turns over next.</p>}
       {done && !s.winner && !s.passing && <p className="text-center font-bold">{w.nightTitle} in a moment.</p>}
       {done && passing}
       {done && <PastVotes votes={s.votes.slice(0, -1)} name={name} w={w} />}
@@ -563,7 +571,7 @@ function Reveal({
           </button>
           {menu && (
             <button type="button" disabled={busy || (!!s.passing && !s.winner)} onClick={() => go("next", { day: s.day })} className={small}>
-              {s.winner ? "Show the final scores now" : "Start the night now"}
+              {s.winner ? "Show the end now" : "Start the night now"}
             </button>
           )}
         </div>
@@ -573,137 +581,22 @@ function Reveal({
 }
 
 export function MurderResults({ state: s, me, hostId, people, act }: { state: MurderPublic; me: string; hostId: string; people: Map<string, Person>; act: Act }) {
-  const { go, busy } = useAct(act);
-  const ranked = [...s.team].sort((a, b) => (s.scores[b] ?? 0) - (s.scores[a] ?? 0));
-  const name = (id: string) => (id === me ? "You" : people.get(id)?.name ?? "Someone");
+  const { go, busy, errorLine } = useAct(act);
   const w = themeOf(s.settings?.theme);
-  useThemeBackdrop(w.key, false);
+  const name = (id: string) => (id === me ? "You" : people.get(id)?.name ?? "Someone");
   return (
-    <section className="flex flex-1 flex-col gap-4">
-      <Emblem theme={w.key} size={64} />
-      <h2 className="font-display text-4xl font-bold leading-tight text-ink">{s.winner === "guests" ? `The ${w.goods} win` : `The ${w.bads} win`}</h2>
-      {s.endReveal && (
-        <p className="text-lg">
-          The {w.bads} were <strong>{s.endReveal.murderers.map(name).join(" and ")}</strong>.
-        </p>
-      )}
-      <div className="card flex flex-col gap-2 px-5 py-4">
-        {ranked.map((id, i) => (
-          <p key={id} className={`flex justify-between text-lg ${i === 0 ? "font-bold" : ""}`}>
-            <span>{name(id)}</span>
-            <span>{s.scores[id] ?? 0}</span>
-          </p>
-        ))}
-      </div>
-      {(() => {
-        const g = s.endReveal?.ghosts ?? {};
-        const ids = Object.keys(g);
-        if (!ids.length) return null;
-        const top = Math.max(...ids.map((id) => g[id]));
-        const best = ids.filter((id) => g[id] === top);
-        return (
-          <div className="card flex items-center gap-3 px-5 py-4">
-            <span className="font-display text-xl leading-tight">Best ghost</span>
-            <span className="flex-1 text-lg font-bold">{best.map(name).join(" and ")}</span>
-            <span className="font-display text-xl">
-              {top} {top === 1 ? "point" : "points"}
-            </span>
-          </div>
-        );
-      })()}
-      <PastVotes votes={s.votes} name={name} w={w} />
-      {(s.timings ?? []).length > 0 && (
-        <p className="text-sm text-muted">
-          {(["night", "day"] as const)
-            .map((ph) => {
-              const t = (s.timings ?? []).filter((x) => x.phase === ph);
-              if (!t.length) return null;
-              const avg = Math.round(t.reduce((n, x) => n + x.seconds, 0) / t.length);
-              return `Average ${ph}: ${Math.floor(avg / 60)}m ${avg % 60}s`;
-            })
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-      )}
-      {me === hostId ? (
-        <div className="mt-auto flex flex-col gap-3">
-          <button type="button" disabled={busy} onClick={() => go("start_game", { gameId: "murder", options: { ...s.settings } })} className={primary}>
-            Play again
-          </button>
-          <button type="button" disabled={busy} onClick={() => go("back_to_lobby")} className={secondary}>
-            Back to the room
-          </button>
-        </div>
-      ) : (
-        <p className="mt-auto text-center text-muted">Waiting for the host</p>
-      )}
-    </section>
-  );
-}
-
-/** The host's settings in the lobby: how many murderers and targets, kills, and which cards are in. */
-export function MurderSettingsPanel({ value, onChange, players, check }: { value: MurderOptions; onChange: (v: MurderOptions) => void; players: number; check: { ok: boolean; reason?: string; warning?: string } }) {
-  const step = (label: string, key: "murderers" | "targets" | "killsEach", min: number, max: number) => (
-    <div className="flex min-h-12 items-center justify-between px-3">
-      <span className="font-bold">{label}</span>
-      <span className="flex items-center gap-2">
-        <button type="button" aria-label={`Fewer ${label.toLowerCase()}`} disabled={value[key] <= min} onClick={() => onChange({ ...value, [key]: value[key] - 1 })} className="h-10 w-10 rounded-full border-2 border-ink bg-surface text-xl font-bold disabled:opacity-35">
-          -
-        </button>
-        <span className="w-6 text-center font-display text-xl font-bold">{value[key]}</span>
-        <button type="button" aria-label={`More ${label.toLowerCase()}`} disabled={value[key] >= max} onClick={() => onChange({ ...value, [key]: value[key] + 1 })} className="h-10 w-10 rounded-full border-2 border-ink bg-surface text-xl font-bold disabled:opacity-35">
-          +
-        </button>
-      </span>
-    </div>
-  );
-  const toggle = (k: keyof MurderOptions["cards"], label: string, line: string) => (
-    <button
-      type="button"
-      aria-pressed={value.cards[k]}
-      onClick={() => onChange({ ...value, cards: { ...value.cards, [k]: !value.cards[k] } })}
-      className="flex min-h-12 items-center justify-between gap-3 rounded-2xl px-3 text-left"
-    >
-      <span className="flex flex-col">
-        <span className="font-bold">{label}</span>
-        <span className="text-sm text-muted">{line}</span>
-      </span>
-      <span className={`shrink-0 rounded-full px-3 py-1 text-sm font-bold ${value.cards[k] ? "bg-go" : "bg-surface-2"}`}>{value.cards[k] ? "In" : "Out"}</span>
-    </button>
-  );
-  const w = themeOf(value.theme);
-  return (
-    <div className="card flex flex-col gap-1 p-3" role="group" aria-label="Frame game settings">
-      <div className="flex flex-wrap gap-2 px-3 pb-2" role="group" aria-label="Theme">
-        {(Object.keys(THEMES) as ThemeKey[]).map((k) => (
-          <button
-            key={k}
-            type="button"
-            aria-pressed={value.theme === k}
-            onClick={() => onChange({ ...value, theme: k })}
-            className={`h-10 rounded-full border-2 border-ink px-3 text-sm font-bold ${value.theme === k ? "bg-go shadow-[3px_3px_0_#111]" : "bg-surface"}`}
-          >
-            {THEMES[k].label}
-          </button>
-        ))}
-      </div>
-      <p className="px-3 font-display text-xl font-bold">{w.title}</p>
-      <p className="px-3 text-sm text-muted">
-        The {w.bads} know each other and who they must frame. Get {w.house} to vote the wrong person out. 5 to 12 players.
-      </p>
-      {step(cap(w.bads), "murderers", 1, 4)}
-      {step("Targets", "targets", 1, 6)}
-      {value.cards.kill && step(`${w.kill} each`, "killsEach", 1, 3)}
-      <span className="px-3 pt-2 text-xs font-bold tracking-widest text-muted">{w.bad.toUpperCase()} CARDS</span>
-      {toggle("kill", w.kill, `Remove ${art(w.good)} at night. Limited.`)}
-      {toggle("silence", w.silence, "One player cannot talk for a day.")}
-      {toggle("blackmail", w.blackmail, `Force one ${w.good}'s vote. Everyone knows a vote was forced, not whose.`)}
-      <span className="px-3 pt-2 text-xs font-bold tracking-widest text-muted">{w.good.toUpperCase()} CARDS</span>
-      {toggle("guard", w.guard, `Every night each ${w.good} protects someone. ${GUARDS_TO_SAVE} on the same player keep them safe that night.`)}
-      {toggle("pardon", w.pardon, `Held by a player elected on day 2. Once, cancel the vote of ${w.house}.`)}
-      {toggle("showdown", w.showdown, "Held by a player elected on day 2. Once, the vote is only between the holder and one player.")}
-      {players >= 5 && !check.ok && <p className="px-3 font-bold text-alert">{check.reason}</p>}
-      {check.ok && check.warning && <p className="px-3 font-bold">{check.warning}</p>}
-    </div>
+    <>
+      <FramedEnd
+        s={s}
+        me={me}
+        isHost={me === hostId}
+        people={people}
+        busy={busy}
+        onAgain={() => go("start_game", { gameId: "murder", options: { ...s.settings } })}
+        onBack={() => go("back_to_lobby")}
+        pastVotes={<PastVotes votes={s.votes} name={name} w={w} />}
+      />
+      {errorLine}
+    </>
   );
 }

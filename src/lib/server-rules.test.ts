@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isTransient } from "@/lib/auth/service";
 import { clientIp } from "@/lib/auth/http";
-import { IDLE_CLOSE_MS, isIdle } from "@/lib/rooms/service";
+import { IDLE_CLOSE_MS, isIdle, loggedPayload } from "@/lib/rooms/service";
 
 describe("which refresh failures sign someone out", () => {
   it("keeps the sign-in on a network failure or a Supabase outage", () => {
@@ -24,6 +24,15 @@ describe("visitor address for rate limits", () => {
   });
   it("falls back to a shared bucket rather than skipping the limit", () => {
     expect(clientIp(req({}))).toBe("unknown");
+  });
+});
+
+describe("the night's log, which the host can read", () => {
+  it("never keeps a Framed player's secret choices", () => {
+    for (const type of ["night_pick", "whisper", "vote", "elect", "ghost_guess", "ghost_lock"]) {
+      expect(loggedPayload(type, { day: 1, action: "kill", player: "nan", to: "dad", line: 7, players: ["dad"] })).toEqual({});
+    }
+    expect(loggedPayload("ready", { day: 1, ready: true })).toEqual({ day: 1, ready: true });
   });
 });
 
