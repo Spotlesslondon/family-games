@@ -645,7 +645,6 @@ export function Lobby() {
                 ["quiz", "The quiz"],
                 ["nerve", "Nerve"],
                 ["machine", "Fix the Machine"],
-                ["detective", "Detective"],
                 ["murder", "Framed"],
               ] as const).map(([key, label]) => (
                 <button
