@@ -827,6 +827,8 @@ export function Lobby() {
                     ? await act("start_game", { gameId: "quiz", options: { length: quizLength, topic: quizTopic } })
                     : await act("start_game", { gameId: "mr-white", options: { mrWhite: mrWhiteOn, spoken } });
                 if (out && out.ok === false) setActionError(message(out.reason));
+                // Shown once when asked for: the next game goes straight to the roles.
+                else if (out && game === "murder") framed.setHowTo(null);
               }}
               className="btn btn-primary h-16 font-display text-2xl font-bold text-ink disabled:bg-surface-2 disabled:text-muted"
             >
