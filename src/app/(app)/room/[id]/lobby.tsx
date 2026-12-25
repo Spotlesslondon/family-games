@@ -116,7 +116,7 @@ export function Lobby() {
   const [mrWhiteOn, setMrWhiteOn] = useState(true);
   const [spoken, setSpoken] = useState(false);
   const [game, setGame] = useState<"mr-white" | "quiz" | "nerve" | "machine" | "detective" | "murder">("mr-white");
-  const framed = useFramedSetup(id, seats.length, !!session && game === "murder" && room?.phase === "lobby");
+  const framed = useFramedSetup(id, seats.length, !!session && room?.phase === "lobby");
   const [detectiveOpts, setDetectiveOpts] = useState<DetectiveOptions>({ level: 1, length: "short" });
   const [machineOpts, setMachineOpts] = useState<MachineOptions>({ pace: "relaxed", length: "normal", level: 1 });
   const [nerveOpts, setNerveOpts] = useState<NerveOptions>({ pace: "normal", length: "normal", level: "normal" });
