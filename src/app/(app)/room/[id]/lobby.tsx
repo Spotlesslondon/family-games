@@ -1,5 +1,6 @@
 "use client";
 
+import { coalesced } from "@/lib/client/coalesce";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -151,12 +152,19 @@ export function Lobby() {
   const reload = useCallback(async () => {
     const db = dbRef.current;
     if (!db) return;
-    const [{ data: r }, { data: inRoom }, { data: people }, { data: secret }] = await Promise.all([
+    const [{ data: r, error: e0 }, { data: inRoom, error: e1 }, { data: people, error: e2 }, { data: secret, error: e3 }] = await Promise.all([
       db.from("rooms").select("id, code, join_code, locked_at, host_member_id, status, phase, current_game, phase_ends_at, state, chat_mode").eq("id", id).maybeSingle(),
       db.from("room_members").select("member_id, connected, joined_at").eq("room_id", id).order("joined_at"),
       db.from("members").select("id, display_name, avatar").order("created_at"),
       db.from("room_private").select("state").eq("room_id", id).maybeSingle(),
     ]);
+    // A read that failed or ran out of time says nothing about the room: keep the screen as it is
+    // rather than treating missing rows as "you were removed" or "room not found" (26 Dec).
+    const failed = e0 ?? e1 ?? e2 ?? e3;
+    if (failed) {
+      reportTrouble(id, "offline", `read failed: ${failed.message}`.slice(0, 200));
+      return;
+    }
     setMine(((secret?.state as Record<string, unknown> | undefined) ?? {}) as Record<string, unknown>);
     if (!r) {
       // A phone that joined by link reads nothing once its seat ends (0012).
@@ -244,11 +252,13 @@ export function Lobby() {
       if (alive) reload();
     });
 
+    // One tap arrives as a burst of notices: re-read once per burst, not once per notice.
+    const reloadSoon = coalesced(reload);
     const channel = db
       .channel(`room-${id}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "rooms", filter: `id=eq.${id}` }, () => reload())
-      .on("postgres_changes", { event: "*", schema: "public", table: "room_members", filter: `room_id=eq.${id}` }, () => reload())
-      .on("postgres_changes", { event: "*", schema: "public", table: "room_private", filter: `room_id=eq.${id}` }, () => reload())
+      .on("postgres_changes", { event: "*", schema: "public", table: "rooms", filter: `id=eq.${id}` }, reloadSoon)
+      .on("postgres_changes", { event: "*", schema: "public", table: "room_members", filter: `room_id=eq.${id}` }, reloadSoon)
+      .on("postgres_changes", { event: "*", schema: "public", table: "room_private", filter: `room_id=eq.${id}` }, reloadSoon)
       // On every (re)subscribe, read the room again: changes made while the
       // connection was down are not replayed.
       .subscribe((status) => {
@@ -282,6 +292,7 @@ export function Lobby() {
 
     return () => {
       alive = false;
+      reloadSoon.cancel();
       clearInterval(heartbeat);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("error", onError);

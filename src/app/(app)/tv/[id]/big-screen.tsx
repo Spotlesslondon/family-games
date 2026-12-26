@@ -5,6 +5,7 @@
 // enough to read across a room, and everyone as they arrive. It watches only:
 // it cannot take a turn or see anyone's secret (0014).
 
+import { coalesced } from "@/lib/client/coalesce";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -104,10 +105,11 @@ export function BigScreen() {
   useEffect(() => {
     const db = dbRef.current;
     if (!db || state === "gone" || state === "over") return;
+    const reloadSoon = coalesced(reload);
     const channel = db
       .channel(`tv-${id}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "rooms", filter: `id=eq.${id}` }, () => reload())
-      .on("postgres_changes", { event: "*", schema: "public", table: "room_members", filter: `room_id=eq.${id}` }, () => reload())
+      .on("postgres_changes", { event: "*", schema: "public", table: "rooms", filter: `id=eq.${id}` }, reloadSoon)
+      .on("postgres_changes", { event: "*", schema: "public", table: "room_members", filter: `room_id=eq.${id}` }, reloadSoon)
       .subscribe((status) => {
         if (status === "SUBSCRIBED") reload();
       });
@@ -115,6 +117,7 @@ export function BigScreen() {
     // connection missed.
     const poll = setInterval(reload, 30_000);
     return () => {
+      reloadSoon.cancel();
       clearInterval(poll);
       db.removeChannel(channel);
     };

@@ -86,7 +86,17 @@ export function memberClient(): SupabaseClient {
     client = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL as string,
       process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY as string,
-      { accessToken: async () => (await store.token().catch(() => store.cachedToken())) ?? null }
+      {
+        accessToken: async () => (await store.token().catch(() => store.cachedToken())) ?? null,
+        // A stalled database fails a read in seconds; the next change notice or reconnect reads again.
+        global: {
+          fetch: (input, init) => {
+            const limit = AbortSignal.timeout(10_000);
+            const signal = init?.signal && "any" in AbortSignal ? AbortSignal.any([init.signal, limit]) : limit;
+            return fetch(input, { ...init, signal });
+          },
+        },
+      }
     );
   }
   return client;

@@ -3,7 +3,7 @@
 
 import { hasLiveForecast } from "./forecast";
 import { createHmac, randomInt } from "node:crypto";
-import { serviceClient } from "@/lib/supabase/server";
+import { serviceClient, timedOut } from "@/lib/supabase/server";
 import { ageBand } from "@/lib/auth/crypto";
 import { AuthError, caller, callerMember, type Caller } from "@/lib/auth/service";
 import { applyWrite } from "@/engine/apply";
@@ -41,18 +41,23 @@ interface Loaded {
 
 async function loadRoom(roomId: string, familyId: string): Promise<Loaded> {
   const db = serviceClient();
-  const { data: row } = await db
+  const { data: row, error: roomError } = await db
     .from("rooms")
     .select("id, family_id, version, host_member_id, status, current_game, phase, phase_ends_at, state")
     .eq("id", roomId)
     .maybeSingle();
+  // A slow or failed read is "busy", never "room not found": a phone told the room is gone ends its seat.
+  if (roomError) throw new AuthError("server_busy", 503, { reason: roomError.message });
   if (!row || row.family_id !== familyId) throw new AuthError("room_not_found", 404);
 
-  const [{ data: inRoom }, { data: family }, { data: secrets }] = await Promise.all([
+  const [{ data: inRoom, error: e1 }, { data: family, error: e2 }, { data: secrets, error: e3 }] = await Promise.all([
     db.from("room_members").select("member_id, connected, joined_at").eq("room_id", roomId).order("joined_at"),
     db.from("members").select("id, display_name, date_of_birth, age_band, role").eq("family_id", familyId),
     db.from("room_private").select("member_id, state").eq("room_id", roomId),
   ]);
+
+  const readError = e1 ?? e2 ?? e3;
+  if (readError) throw new AuthError("server_busy", 503, { reason: readError.message });
 
   const room: RoomSnapshot = {
     id: row.id,
@@ -175,6 +180,8 @@ export async function actAs(
       ],
     });
     if (!error) return { ok: true, version: data as number };
+    // Out of time: the turn may or may not have landed, so say busy and let the phone re-read.
+    if (timedOut(error)) throw new AuthError("server_busy", 503, { reason: error.message });
     if (!error.message.includes("version_conflict")) {
       throw new AuthError("commit_failed", 500, { reason: error.message });
     }
